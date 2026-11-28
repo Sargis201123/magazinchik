@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, type StaffMember, type StoreState } from '../src/game/economy';
-import { bestOffer, OVEN_DAY_BATCHES, ownBreadToday, restockPlan, restockTarget } from '../src/game/restock';
+import { bestOffer, OVEN_DAY_BATCHES, ownBreadToday, restockPlan, restockReserve, restockTarget } from '../src/game/restock';
+import { RUSH_SECONDS, rushBoost } from '../src/game/events';
+import { DAY_SECONDS, STORE_LEVELS } from '../src/game/economy';
 import { ovenBatch } from '../src/game/gear';
 
 const start = (patch: Partial<StoreState> = {}): StoreState => ({ ...newGame(), money: 5000, ...patch });
@@ -25,6 +27,38 @@ describe('«Закупить нужное»', () => {
     expect(restockTarget(report(10), 'bread', 1)).toBeGreaterThanOrEqual(12);
     // Но и не больше, чем встанет на полки плюс пара походов со склада.
     expect(restockTarget(report(500), 'bread', 1)).toBeLessThan(500);
+  });
+
+  it('28.11: в большом магазине запас нескоропортящегося больше (×1,3 «Супермаркет», ×1,4 дальше), мясо и хлеб как было', () => {
+    const at = (level: number) => start({ level });
+    expect(restockReserve(at(0), 'water')).toBeCloseTo(1.2);
+    expect(restockReserve(at(2), 'water')).toBeCloseTo(1.2);
+    expect(restockReserve(at(3), 'water')).toBeCloseTo(1.3);
+    expect(restockReserve(at(4), 'water')).toBeCloseTo(1.4);
+    expect(restockReserve(at(5), 'detergent')).toBeCloseTo(1.4);
+    // Срок 3 дня и меньше - портится, запас прежний.
+    for (const pid of ['meat', 'milk', 'bread', 'pies', 'honeycake'] as const) expect(restockReserve(at(4), pid)).toBeCloseTo(1.2);
+    // Продавали 30 воды в день: на «Универмаге» к открытию держим 42, а не 36 (склад большой - влезает).
+    const sold = start({ level: 4, reports: [{ day: 1, sold: { water: 30 }, missing: {} }] as unknown as StoreState['reports'] });
+    expect(restockTarget(sold, 'water', 1)).toBe(42);
+    expect(restockTarget({ ...sold, level: 2 }, 'water', 1)).toBeLessThanOrEqual(36);
+  });
+
+  it('28.11: в день часа пика (план дня известен с утра) закупка берёт больше - с «Супермаркета»', () => {
+    const plan = (rushAt?: number) => ({ day: 40, decided: false, inspection: false, quests: [], ...(rushAt !== undefined ? { rushAt } : {}) });
+    const at = (level: number, rushAt?: number) => start({ level, day: 40, plan: plan(rushAt), reports: [{ day: 39, sold: { water: 30 }, missing: {} }] as unknown as StoreState['reports'] });
+    expect(rushBoost(at(4, 30))).toBeCloseTo(1 + RUSH_SECONDS / DAY_SECONDS);
+    expect(rushBoost(at(4))).toBe(1);
+    // План вчерашнего дня не считается.
+    expect(rushBoost({ ...at(4, 30), day: 41 })).toBe(1);
+    // В ларьке и «Магазинчике» час пик - штука-две, их покрывает обычный запас.
+    expect(rushBoost(at(1, 30))).toBe(1);
+    expect(restockTarget(at(4, 30), 'water', 1)).toBeGreaterThan(restockTarget(at(4), 'water', 1));
+    expect(restockTarget(at(1, 30), 'water', 1)).toBe(restockTarget(at(1), 'water', 1));
+  });
+
+  it('28.11: склад с «Супермаркета» больше - 220 / 350 / 480', () => {
+    expect(STORE_LEVELS.map((l) => l.warehouse)).toEqual([20, 45, 90, 220, 350, 480]);
   });
 
   it('заказ дня и договор с кафе докупаются сверху', () => {

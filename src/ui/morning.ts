@@ -4300,6 +4300,8 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       // Сменщик, нанятый ещё в ларьке, работает — замок с подсказкой ему ни к чему.
       if (!roleOpen(state, role) && staffOf(state, role)) continue;
       if (!roleOpen(state, role)) {
+        // Второй грузчик: подсказка «с Универмага» - только когда первый уже нанят, иначе «второй» ни к чему.
+        if (role === 'loader2' && !staffOf(state, 'loader')) continue;
         const { minLevel = 0, needs, nameKey } = STAFF_ROLES[role];
         // Пекарь, бариста и повар — когда во флигеле открыты пекарня, кофейня и кухня.
         if (state.level < minLevel) locked.push(t('staffTab.lockedRole', { role: t(nameKey), name: t(STORE_LEVELS[minLevel].nameKey) }));

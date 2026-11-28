@@ -333,6 +333,8 @@ export const en: Record<TextKey, string> = {
   'staff.cashier.desc': 'From the “Little shop” premises. Works your till all day and scans by themselves — you are free for other jobs, and tapping the till hurries them. Sells a little while you are away',
   'staff.cleaner.desc': 'Picks up trash and cleans the toilet',
   'staff.loader.desc': 'Carries goods from storage to the shelves',
+  'staff.loader2': 'Second stocker',
+  'staff.loader2.desc': 'Carries goods from storage alongside the first one, each to a different shelf, so shelves empty more slowly. From the Department store',
   'staff.guard.desc': 'Catches thieves at the exit',
   'trait.hardworker': 'Hard worker',
   'trait.hardworker.desc': '25% faster, asks for more',

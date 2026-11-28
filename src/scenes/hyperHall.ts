@@ -37,7 +37,7 @@ function takenRects(scene: StoreScene): Rect[] {
   const { door, h } = layout;
   const has = (kind: string) => state.shelves.some((sh) => sh.kind === kind);
   const stands = layout.slots.map((p) => standFor(layout, p)).map((p) => ({ x: p.x - 10, y: p.y - 10, w: 20, h: 20 }));
-  const homes = (['guard', 'manager', 'loader', 'cleaner'] as const).map((role) => spotRect(staff.workerHome(scene, role)));
+  const homes = (['guard', 'manager', 'loader', 'loader2', 'cleaner'] as const).map((role) => spotRect(staff.workerHome(scene, role)));
   const clerks = scene.registers.map((r) => spotRect(r.clerk));
   const byDoor = [-46, -26, -24, 26, 46].map((dx) => ({ x: door.x + dx - 11, y: h - 22, w: 22, h: 22 }));
   const brand = has('brand') ? [brandRect(shelves.brandSpot(scene))].map((r) => ({ ...r, h: r.h + 18 })) : [];

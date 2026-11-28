@@ -503,6 +503,8 @@ export class StoreScene extends Phaser.Scene {
   trash = new Set<Phaser.GameObjects.Image>();
   /** Мусор, за которым уже кто-то пошёл. */
   claimedTrash = new Set<Phaser.GameObjects.Image>();
+  /** Полки, к которым уже несут товар со склада: индекс полки - кто несёт (грузчики и ученик к одной не идут). */
+  stocking = new Map<number, Phaser.GameObjects.Container>();
   workers = new Map<StaffRole, Worker>();
   /** Ученик в зале и пакет у него на кассе (scenes/apprentice.ts). */
   appr?: Phaser.GameObjects.Container;

@@ -161,6 +161,7 @@ const WORK_WEIGHT: Record<StaffRole, number> = {
   cashier5: 0.25,
   cleaner: 2,
   loader: 3,
+  loader2: 3,
   guard: 6,
   manager: 2,
   baker: 1,

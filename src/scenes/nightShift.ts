@@ -464,7 +464,9 @@ export function finishDay(scene: StoreScene): void {
   track('day_end', finishedDay, scene.stats.revenue);
   // 27.11 (полки на «Универмаге»): сколько ушли ни с чем у пустой полки и сколько ходок сделал грузчик - видно в D1.
   track('lost_empty', finishedDay, scene.stats.lostWhy?.empty ?? 0);
-  if (scene.stats.work?.loader) track('loader_trips', finishedDay, scene.stats.work.loader);
+  // 28.11: второй грузчик (с «Универмага») - в ту же метку: ходки обоих вместе.
+  const loaderTrips = (scene.stats.work?.loader ?? 0) + (scene.stats.work?.loader2 ?? 0);
+  if (loaderTrips) track('loader_trips', finishedDay, loaderTrips);
   // Вовлечённость: сколько моментов дня поймали из показанных и сколько заданий дня выполнили.
   if (scene.stats.momentsShown) {
     track('moments_seen', finishedDay, scene.stats.momentsShown);

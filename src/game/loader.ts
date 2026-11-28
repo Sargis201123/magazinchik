@@ -7,8 +7,17 @@
 // большом магазине грузчик и ученик ходят быстрее - ×(1 + 0,25·уровень), как с 22.11 растёт их тележка (staffCarry):
 // на «Универмаге» вдвое, ходка по большому залу - как в маленьком. Видно глазами, касаний не нужно.
 
-import { canPlace, managerBoost, PRODUCT_IDS, shelfFree, workSpeed, type StaffMember, type StoreState } from './economy';
+import { canPlace, managerBoost, PRODUCT_IDS, shelfFree, workSpeed, type StaffMember, type StaffRole, type StoreState } from './economy';
 import { warehouseSpeed } from './gear';
+
+/**
+ * Грузчики: первый и второй (28.11, с «Универмага» - автор: «второй грузчик, чтоб расставлял»). Носят одинаково,
+ * вдвоём - вдвое больше ходок; к одной полке не идут (shelfToFill busy).
+ */
+export const LOADER_ROLES: readonly StaffRole[] = ['loader', 'loader2'];
+export const isLoaderRole = (role: StaffRole): boolean => LOADER_ROLES.includes(role);
+/** Нанятые грузчики. */
+export const loadersOf = (state: StoreState): StaffMember[] => state.staff.filter((m) => isLoaderRole(m.role));
 
 /** На сколько быстрее ходят грузчик и ученик на складе с каждым помещением. */
 export const STAFF_LEVEL_PACE = 0.25;
@@ -41,12 +50,14 @@ export const RESTOCK_MIN_FREE = 3;
 
 /**
  * Полка, которую стоит пополнить: место есть, а на складе есть подходящий товар; -1 - нести нечего.
- * Сначала те, где товар кончился, потом самые пустые.
+ * Сначала те, где товар кончился, потом самые пустые. busy - полки, к которым уже несут (другой грузчик, ученик):
+ * их пропускаем, чтобы двое не шли к одной.
  */
-export function shelfToFill(state: StoreState): number {
+export function shelfToFill(state: StoreState, busy?: { has(index: number): boolean }): number {
   let best = -1;
   let bestScore = 0;
   state.shelves.forEach((shelf, i) => {
+    if (busy?.has(i)) return;
     const free = shelfFree(shelf);
     const hasGoods = PRODUCT_IDS.some((id) => canPlace(id, shelf) && (state.warehouse[id] ?? []).some((u) => !u.pending));
     const runningOut = PRODUCT_IDS.some((id) => canPlace(id, shelf) && (shelf.items[id]?.length ?? 0) === 0 && (state.warehouse[id]?.length ?? 0) > 0);

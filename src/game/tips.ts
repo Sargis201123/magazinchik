@@ -31,7 +31,7 @@ export const isBroke = (s: StoreState): boolean =>
  * работают в пристройках, сторож ловит воров — касса, полки и склад от них остаются на хозяине.
  */
 export const hasFloorStaff = (s: StoreState): boolean =>
-  s.staff.some((m) => m.role.startsWith('cashier') || m.role === 'loader' || m.role === 'cleaner' || m.role === 'manager');
+  s.staff.some((m) => m.role.startsWith('cashier') || m.role === 'loader' || m.role === 'loader2' || m.role === 'cleaner' || m.role === 'manager');
 
 /**
  * Расширяться дальше третьего помещения без персонала — ловушка: касса, полки и склад на одном хозяине,
