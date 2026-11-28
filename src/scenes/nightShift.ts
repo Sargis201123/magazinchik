@@ -47,7 +47,7 @@ import { goodwillOf } from '../game/goodwill';
 import { lossAdvice, queueAdviceKey } from '../game/losses';
 import { fpsSummary } from '../platform/quality';
 import { BOX_FROM_DAY, BOX_OPENS_DAY, firstDayGift, gentleDay, grannyBox, grannyStays, learningEvening, quietRating } from '../game/firstday';
-import { tomorrowTeaser } from '../game/nudge';
+import { dreamTeaser, tomorrowTeaser } from '../game/nudge';
 import { teaserText } from '../ui/nudge';
 import { vanEventName, vanResultText, vanRoadText } from '../ui/vanText';
 import { lotteryDay, WIN_BONUS } from '../game/lottery';
@@ -591,6 +591,9 @@ export const WRITE_ASK_MS = 3000;
  */
 export function tomorrowLines(scene: StoreScene): string[] {
   const lines = [teaserText(tomorrowTeaser(scene.state))];
+  // Итоги 1-го дня новичка: на мечту уже хватает - утром бабушка поведёт её ставить (game/nudge.ts dreamTeaser).
+  const dream = dreamTeaser(scene.state);
+  if (dream) lines.push(teaserText(dream));
   const order = orderTeaser(scene.state);
   if (order) lines.push(teaserText(order));
   // Бабушкина шкатулка (firstday.ts): вечером первого дня — что она её оставила, накануне — что завтра откроется.
