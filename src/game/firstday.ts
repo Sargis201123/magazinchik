@@ -5,9 +5,9 @@
 // Всё — только для нового начала (onboarding === 'play'): старые сохранения и прежнее начало идут как раньше.
 
 import type { TextKey } from '../i18n/ru';
-import { nextStoreLevel, SHELF_KINDS, type StoreState } from './economy';
+import { newGame, nextStoreLevel, onShelves, PRODUCT_IDS, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, type ProductId, type StoreState } from './economy';
 import { decorItem, type DecorId } from './decor';
-import { dreamShelf, markOnb, onbDone, playDayOne } from './onboarding';
+import { dreamShelf, markOnb, onbDone, playDayOne, startCohort } from './onboarding';
 import type { Goal } from './nudge';
 
 /** Сколько первых дней тихие: без технических окон, цель — мечта, о долге — только тёплой историей. */
@@ -63,6 +63,37 @@ export const praiseAt = (s: StoreState, combo: number, own: number): boolean =>
  * покупки — «всё раскупили» в первый день не провал. Очередь в этот день держит бабушка.
  */
 export const gentleDay = (s: StoreState): boolean => playDayOne(s);
+
+/** Сколько штук товара всего (склад и полки). */
+const stockTotal = (s: StoreState, id: ProductId): number => (s.warehouse[id]?.length ?? 0) + onShelves(s, id);
+
+/**
+ * Новичок закрыл игру посреди первого дня (28.11: из 6 ушедших в 1-й день не вернулся никто): при входе день
+ * начинается заново, а склад и полки - как в сохранении, часто уже пустые («0/20»), а закупки в первый день нет -
+ * через минуту «Нет товара». Бабушка «подвезла товар»: каждого товара - до стартового запаса новой игры (только
+ * если сейчас меньше), бесплатно, сколько влезет на склад, и сразу на полки. Один раз за игру (шаг refill):
+ * выйти и зайти ещё раз за товаром нельзя. День ещё не начинался (новая игра) или товара и так хватает - null.
+ */
+export function dayOneRefill(s: StoreState): { state: StoreState; units: number } | null {
+  if (!playDayOne(s) || onbDone(s, 'refill') || !(onbDone(s, 'open') || onbDone(s, 'ribbon'))) return null;
+  const start = startCohort(newGame(), 'play');
+  let next = shelveAll(s);
+  let units = 0;
+  // Склад маленький: что не влезло - на полки, и ещё раз.
+  for (let pass = 0; pass < 3; pass++) {
+    let added = 0;
+    for (const id of PRODUCT_IDS) {
+      const need = Math.min(stockTotal(start, id) - stockTotal(next, id), warehouseCapacity(next) - warehouseCount(next));
+      if (need <= 0) continue;
+      next = { ...next, warehouse: { ...next.warehouse, [id]: [...(next.warehouse[id] ?? []), ...Array.from({ length: need }, () => ({ age: 0 }))] } };
+      added += need;
+    }
+    if (!added) break;
+    units += added;
+    next = shelveAll(next);
+  }
+  return units ? { state: markOnb(next, 'refill'), units } : null;
+}
 
 /**
  * Рейтинг тихих дней не падает (может расти): before — утром, after — после ночи, s — ещё до ночи (день — тот,

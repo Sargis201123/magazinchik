@@ -48,7 +48,7 @@ export const en: Record<TextKey, string> = {
   'hint.serve': 'Tap the register or the street below to ring up a customer',
   'hint.bin': 'The trash bin is full — tap it to take it out',
   'hint.clean': 'Tap trash or the toilet to clean — but the register stays empty meanwhile',
-  'hint.recall': 'A customer is waiting! Tap the register or the street — you\'ll drop everything and come back',
+  'hint.recall': 'A customer is waiting! Tap the register or the street - you\'ll finish the job and ring them up right after',
   'hint.restock': 'A shelf is running low — tap it to bring goods from storage',
 
   'popup.leftAngry': 'Left without buying!',
@@ -60,6 +60,8 @@ export const en: Record<TextKey, string> = {
   'popup.dirty': 'Ew, so dirty!',
   'popup.toiletAwful': 'Awful toilet!',
   'popup.callRegister': 'Cashier!',
+  'popup.ownerSoonStock': 'One sec, just stocking!',
+  'popup.ownerSoon': 'One sec, almost done!',
   'popup.badProduct': 'This is bad!',
   'popup.warehouseEmpty': 'Storage is empty',
   'popup.shelfFull': 'Shelf is full',
@@ -3146,6 +3148,7 @@ export const en: Record<TextKey, string> = {
 
   // ---------- Начало игры (game/firstday.ts) ----------
   "first.stockDemo": "Watch how I stock it — next time it's you.",
+  "first.refill": "While you were away, I brought more stock from the depot - let's keep selling!",
   "first.help": "Let me help — I'll ring this one up.",
   "first.praise.0": "Nicely done, dear!",
   "first.praise.1": "Well done — the queue is melting!",

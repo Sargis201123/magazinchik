@@ -74,8 +74,10 @@ export function currentHint(scene: StoreScene): string {
   if (!scene.workers.has('guard') && thiefFx.sneakingThief(scene)) return t('hint.thief');
   // Касса в ритме (13.11): пока не было первого «Идеально» — подсказать, когда жать.
   if (scene.belt && !rhythmTaught(scene.state)) return t('hint.rhythm');
-  if (scene.sellerBusy && scene.ownerRegister()) return t('hint.recall');
-  if (scene.ownerRegister() && scene.state.day <= 2 && scene.stats.served < 3) return t('hint.serve');
+  // Кассу уже нажали, пока хозяин занят делом: он доделает и подойдёт сам - о кассе молчим.
+  const waitingTill = !scene.serveQueued && scene.ownerRegister();
+  if (scene.sellerBusy && scene.ownerChore && waitingTill) return t('hint.recall');
+  if (waitingTill && scene.state.day <= 2 && scene.stats.served < 3) return t('hint.serve');
   // Очередь растёт — подсказать, что поможет. За первой кассой и так хозяин: кассир за свободную
   // кассу, ещё одна касса или помещение, где под неё есть место.
   if (scene.queue.length >= 4 && scene.state.day > TUTORIAL_DAYS) {
@@ -137,7 +139,7 @@ export function tutorialTarget(scene: StoreScene): { x: number; y: number } | nu
   // Стрелка — только над учебным воришкой (thiefTells.ts trainingThief): остальных ищут по повадкам.
   const thief = !scene.workers.has('guard') ? [...scene.customers].find((c) => c.thief && c.training && !c.gone) : undefined;
   if (thief) return { x: thief.sprite.x, y: thief.sprite.y - 12 };
-  const waitingAt = scene.ownerRegister();
+  const waitingAt = scene.serveQueued ? undefined : scene.ownerRegister();
   if (waitingAt && (scene.sellerBusy || scene.stats.served < 3 || scene.nudge === 'serve')) return { x: waitingAt.counter.x, y: waitingAt.counter.y - 28 };
   void counter;
   if (shelves.shelfNeedsRestock(scene)) {
@@ -159,6 +161,16 @@ export function onbStep(scene: StoreScene, step: OnbStep, day = scene.state.day)
 }
 
 /**
+ * Первый запуск новой игры: игру скрыли (свернули Telegram, закрыли) после «Играть» и до конца первого дня -
+ * onb_hide (секунды от «Играть»), один раз за запуск. Видно, на какой секунде бросают те, кто не вернулся.
+ */
+export function trackHide(scene: StoreScene): void {
+  if (scene.hideTracked || scene.state.day !== 1 || scene.sincePlay() <= 0) return;
+  scene.hideTracked = true;
+  track('onb_hide', 1, scene.sincePlay());
+}
+
+/**
  * Открытие в первые два дня новичка: шаг в аналитику. В новом начале в первый день бабушка
  * встречает у входа, первый покупатель входит почти сразу, а следующий — чуть погодя.
  */
@@ -166,6 +178,11 @@ export function onboardingDay(scene: StoreScene): void {
   onbStep(scene, scene.state.day === 1 ? 'open' : 'day2');
   if (!playDayOne(scene.state)) return;
   if (!onbDone(scene.state, 'bye')) placeGranny(scene);
+  // Вернулся посреди дня, а товар кончился - бабушка подвезла (firstday.ts dayOneRefill): говорит об этом, когда камера у магазина.
+  if (scene.grannyRefill) {
+    scene.grannyRefill = false;
+    scene.time.delayedCall(1500, () => scene.running && grannySays(scene, { id: 'refill', text: t('first.refill'), mood: 'happy', hold: 3400 }));
+  }
   // Игру закрыли после первой продажи: бабушка так и стоит у кассы до вечера (firstday.ts).
   if (onbDone(scene.state, 'sale')) return;
   scene.nextSpawn = ONB_NEXT_GUEST;
@@ -559,7 +576,9 @@ export function tutorialTick(scene: StoreScene, deltaMs: number): void {
     advanceTut(scene, tutNext(scene.state));
     return;
   }
-  const text = step === 'serve' ? (granny ? '' : t('tut.serve')) : t('tut.restock');
+  // «Полка опустела. Нажми на неё» - только когда такая полка есть (пустая, товар на складе): без цели бабушка
+  // молчит (28.11: во 2-й день строчка висела ~45 с при полных полках, и новичок искал, что нажать).
+  const text = step === 'serve' ? (granny ? '' : t('tut.serve')) : spot ? t('tut.restock') : '';
   scene.coach.show({ id: `hall:${step}`, text, target: () => tutScreenSpot(scene, step), under: () => scene.game.canvas });
 }
 

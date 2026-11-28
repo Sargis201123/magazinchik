@@ -63,7 +63,7 @@ import { fridgeLeak } from '../game/gear';
 import { catHome, catBrought, catFind } from '../game/cat';
 import { fairToday } from '../game/fair';
 import { takeLiteNote } from '../platform/quality';
-import { quietDays } from '../game/firstday';
+import { dayOneRefill, quietDays } from '../game/firstday';
 import { ART, WALL, FACADE_H, LIGHT_DEPTH, staffKey } from './common';
 import * as skitsFx from './skitsFx';
 import * as crisisFx from './crisisFx';
@@ -190,6 +190,15 @@ export function showMorning(scene: StoreScene): void {
   if (!morningUi.get() && !playDayOne(scene.state)) {
     withLazy(morningUi, () => showMorning(scene));
     return;
+  }
+  // Закрыл игру посреди первого дня - день начнётся заново, а товара после вчерашних продаж почти нет, закупки же
+  // в первый день нет: бабушка подвезла товар до стартового запаса (firstday.ts dayOneRefill, один раз).
+  const refill = dayOneRefill(scene.state);
+  if (refill) {
+    scene.state = refill.state;
+    scene.grannyRefill = true;
+    track('onb_refill', 1, refill.units);
+    saveGame(scene.state);
   }
   // За ночь склад доливает полки: утром всё, что влезает, уже стоит в зале (просрочку списали ночью).
   // По настоящим часам: новый сезон пропуска и выходные «Чёрной пятницы района».
@@ -359,6 +368,8 @@ export function startDay(scene: StoreScene): void {
   setTimeout(prefetchMorning, MORNING_PREFETCH_MS);
   scene.dayOpen = true;
   scene.inMorning = false;
+  // Вчерашняя полка, нажатая под самое закрытие во время пробивки, сегодня не в счёт (staff.restockIfQueued).
+  scene.restockQueued = -1;
   // Утром в гости не пошли — приглашение с улицы на сегодня отпадает.
   scene.pendingVisit = undefined;
   // Магазин открылся: колокольчик двери и мотив «Магазинчика».

@@ -80,11 +80,15 @@ type TrashKind = 'trash' | 'mud' | 'spill';
 
 // ---------- Продавец: уборка и выкладка ----------
 
-/** Продавец уходит от кассы по шагам и возвращается. Пока его нет, касса пустует. */
-export async function doChore(scene: StoreScene, steps: ChoreStep[]): Promise<void> {
+/**
+ * Продавец уходит от кассы по шагам и возвращается. Пока его нет, касса пустует. kind - раскладка товара
+ * или другое дело: пока хозяин раскладывает товар, покупатель у кассы не кричит «Касса!».
+ */
+export async function doChore(scene: StoreScene, steps: ChoreStep[], kind: 'restock' | 'other' = 'other'): Promise<void> {
   if (scene.sellerBusy || scene.ownerScanning()) return;
   const id = ++scene.choreId;
   scene.sellerBusy = true;
+  scene.ownerChore = kind;
   haptic.tap();
   for (const step of steps) {
     await persons.walk(scene, scene.seller, step.x, step.y, SELLER_SPEED);
@@ -93,21 +97,33 @@ export async function doChore(scene: StoreScene, steps: ChoreStep[]): Promise<vo
     if (step.ms) await scene.wait(step.ms);
     if (id !== scene.choreId) return;
     step.action?.();
+    // Касса ждёт: дальше дело не идёт, если его уже можно оставить (коробка на полке) - к кассе.
+    if (scene.serveQueued && step.canLeave?.()) break;
   }
   await returnSeller(scene);
 }
 
-/** Продавца позвали к кассе: бросает дело на полпути и идёт обратно. Несённый товар остаётся на складе. */
-export function recallSeller(scene: StoreScene): void {
+/**
+ * Хозяина позвали к кассе (касание кассы или улицы), пока он занят делом. С 28.11 дело он не бросает:
+ * раньше бросал на полпути - коробка пряталась, товар оставался на складе, раскладка отменялась, а новичок,
+ * которого бабушка учила «жми на улицу», во 2-й день оставался с пустыми полками. Теперь доделывает (раскладку -
+ * до конца ходки: коробку на полку, дальше ходок нет), возвращается и сам пробивает ждущего (returnSeller).
+ */
+export function queueServe(scene: StoreScene): void {
   if (!scene.sellerBusy) return;
-  dropChore(scene);
   haptic.tap();
-  void returnSeller(scene);
+  // Уже идёт к кассе пробивать (shoppers.serveNext) или уже позвали - второй раз не нужно.
+  if (scene.serveQueued || !scene.ownerChore) return;
+  scene.serveQueued = true;
+  // Короткая реплика над хозяином: услышал, сейчас подойдёт.
+  scene.popup(scene.seller.x, scene.seller.y - 22, t(scene.ownerChore === 'restock' ? 'popup.ownerSoonStock' : 'popup.ownerSoon'), '#fff3b0');
 }
 
-/** Хозяин бросает дело на полпути (позвали к кассе, взяли в заложники): дальше оно не идёт. */
+/** Хозяин бросает дело на полпути (взяли в заложники и т. п.): дальше оно не идёт. */
 export function dropChore(scene: StoreScene): void {
   scene.choreId++;
+  scene.ownerChore = null;
+  scene.serveQueued = false;
   stopMop(scene, scene.seller);
   scene.tweens.killTweensOf(scene.carried);
   // Ключ мог замереть посреди поворота (liveFx.wrenchTurns) — ровно.
@@ -141,7 +157,14 @@ export async function returnSeller(scene: StoreScene): Promise<void> {
   }
   // После дела — всегда к своей кассе, даже если наняты кассиры: первая касса — его.
   await persons.walk(scene, scene.seller, home.x, home.y, SELLER_SPEED);
-  if (id === scene.choreId) scene.sellerBusy = false;
+  if (id !== scene.choreId) return;
+  scene.sellerBusy = false;
+  scene.ownerChore = null;
+  // Пока был занят, нажали кассу - пробить ждущего (ушёл, не дождавшись, - ничего).
+  if (scene.serveQueued) {
+    scene.serveQueued = false;
+    void shoppers.serveNext(scene);
+  }
 }
 
 /** Где стоит хозяин (игрок): за первой кассой, а когда за ней сменщик — рядом, у той же стойки. */
@@ -165,6 +188,8 @@ export function callSellerIfNeeded(scene: StoreScene): void {
   const r = scene.ownerRegister();
   const front = r?.customer;
   if (!r || !front || !scene.atSpot(r)) return;
+  // Хозяин несёт товар или уже идёт пробивать (нажали кассу) - не зовём: он подойдёт сам.
+  if (scene.serveQueued || scene.ownerChore === 'restock') return;
   // Зовём, если хозяин занят делом или стоит не у этой кассы.
   if (!scene.sellerBusy && Phaser.Math.Distance.Between(scene.seller.x, scene.seller.y, r.clerk.x, r.clerk.y) <= 2) return;
   if (scene.time.now - scene.lastCall < CALL_EVERY_MS) return;
@@ -172,9 +197,24 @@ export function callSellerIfNeeded(scene: StoreScene): void {
   scene.popup(front.sprite.x, front.sprite.y - 22, t('popup.callRegister'), '#fff3b0');
 }
 
+/** Каждый кадр дня: полку нажали во время пробивки - хозяин освободился, идёт раскладывать. */
+export function restockIfQueued(scene: StoreScene): void {
+  if (scene.restockQueued < 0 || scene.sellerBusy || scene.ownerScanning()) return;
+  const index = scene.restockQueued;
+  scene.restockQueued = -1;
+  restockShelf(scene, index);
+}
+
 /** Касание полки: продавец идёт на склад, берёт коробку подходящего товара и раскладывает. */
 export function restockShelf(scene: StoreScene, index: number): void {
   if (!scene.running || scene.sellerBusy) return;
+  // Хозяин пробивает покупку: полка - следом, как закончит (раньше касание пропадало молча, а шаг обучения
+  // «Разложи товар» засчитывался - во 2-й день новичок оставался с пустой полкой и без подсветки).
+  if (scene.ownerScanning()) {
+    scene.restockQueued = index;
+    haptic.tap();
+    return;
+  }
   const shelf = scene.state.shelves[index];
   const slot = shelves.spotOf(scene, index);
   if (shelfFree(shelf) === 0) {
@@ -194,9 +234,21 @@ export function restockShelf(scene: StoreScene, index: number): void {
   const route = shelves.routeTo(scene, index);
   const stand = route[route.length - 1];
   const back = route.slice(0, -1).reverse();
+  // Позвали к кассе посреди раскладки: коробку, что уже взял (или за которой идёт), он докладывает на полку,
+  // а оставшиеся ходки - потом, новым касанием. Пока ни одной коробки не разложил - ходка доделывается.
+  let holding = false;
+  let placed = 0;
+  const canLeave = (): boolean => placed > 0 && !holding;
   const trip: ChoreStep[] = [
     { ...doorway },
-    { ...pickup, ms: PICKUP_MS, action: () => scene.carried.setTexture('box').setPosition(0, 3).setVisible(true) },
+    {
+      ...pickup,
+      ms: PICKUP_MS,
+      action: () => {
+        holding = true;
+        scene.carried.setTexture('box').setPosition(0, 3).setVisible(true);
+      },
+    },
     { ...doorway },
     ...route.slice(0, -1).map((p) => ({ ...p })),
     {
@@ -204,13 +256,15 @@ export function restockShelf(scene: StoreScene, index: number): void {
       y: stand.y - (shelf.kind === 'icebox' ? 0 : 2),
       ms: PLACE_MS,
       action: () => {
+        holding = false;
+        placed++;
         scene.carried.setVisible(false);
         stockShelf(scene, index, scene.seller);
       },
     },
     ...back.map((p) => ({ ...p })),
-  ];
-  void doChore(scene, Array.from({ length: Math.min(trips, MAX_RESTOCK_TRIPS) }, () => trip).flat());
+  ].map((step) => ({ ...step, canLeave }));
+  void doChore(scene, Array.from({ length: Math.min(trips, MAX_RESTOCK_TRIPS) }, () => trip).flat(), 'restock');
   // Шаг обучения «Разложи товар»: полку нажали — хозяин уже несёт коробку.
   newcomer.passTut(scene, 'restock');
   // Новичок разложил полку сам (до этого в первый день её раскладывала бабушка).
