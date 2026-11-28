@@ -132,7 +132,7 @@ import { basementOf, buyPart, buySlot, PARTS, SLOT_COST, slotPlaces } from './ba
 import { clothesMorning, clothesOf, freePlaces, setClerk } from './clothes';
 import { answerParty, openStall, partyToday, stallLock, stallPlaces, stallsOf, STALL_IDS, STALLS } from './foodcourt';
 import { autoCapacity, CREDIT_MAX, QUICK_PATIENCE, quickPick, serveCapacity, smallBasket } from './traffic';
-import { levelPace, loaderPace, shelfToFill, tripSeconds } from './loader';
+import { levelPace, loaderPace, loadersOf, shelfToFill, tripSeconds } from './loader';
 import { buyVan, vanOpen, VAN_PRICE } from './van';
 
 export { rng };
@@ -373,6 +373,8 @@ const HIRE_WHEN: Hire[] = [
   cashier(1, 2),
   cashier(2, 3),
   cashier(3, 4),
+  // Второй грузчик (28.11) — как только помещение позволяет («Универмаг») и первый уже носит.
+  want('loader2', (s) => roleOpen(s, 'loader2') && Boolean(staffOf(s, 'loader'))),
   // Пятая касса — только в гипермаркете (registers.ts).
   cashier(4, 5),
   want('manager', (s) => s.level >= 3 && s.staff.length >= 4),
@@ -1091,15 +1093,18 @@ export function simulate({
     // Хозяин без грузчика носит со склада сам, когда заметит пустую полку: столько ходок за день. Без предела зала -
     // по-старому (на этом откалиброваны проверки баланса, tests/balance*, и цифры docs/BALANCE.md): грузчик - 60 таких
     // ходок, ученик на складе (apprentice.ts) - ещё несколько.
-    let trips = tripsPerDay ? tripsPerDay(state.level) : has('loader') ? (hall ? 0 : 60) : 3 + state.level;
+    // Грузчик - любой из двух (28.11: второй с «Универмага», loader.ts loadersOf).
+    const loaders = loadersOf(state);
+    let trips = tripsPerDay ? tripsPerDay(state.level) : loaders.length ? (hall ? 0 : 60) : 3 + state.level;
     if (!hall) trips += Math.round(apprStockPace(state) * 6);
     // «Трафик v2»: грузчик и ученик на складе носят по времени, как в сцене (loader.ts): ходка - путь по залу помещения,
     // делённый на их скорость; несут тележку сотрудника (staffCarry) на самую пустую полку. 27.11: раньше и здесь стояло
     // «60 ходок за день», а в сцене грузчик успевал 9-25, - симулятор не видел, что полки пустеют.
-    const loaderM = hall ? staffOf(state, 'loader') : undefined;
-    const stockRate = hall ? ((loaderM ? loaderPace(state, loaderM) : 0) + apprStockPace(state) * levelPace(state)) / tripSeconds(state) : 0;
-    // Ночью ученик уходит домой (apprentice.ts stockLoop), носит только грузчик.
-    const nightStockRate = hall && loaderM ? loaderPace(state, loaderM) / tripSeconds(state) : 0;
+    // 28.11: грузчиков двое - ходок вдвое (в сцене каждый идёт к своей полке, loader.ts shelfToFill busy).
+    const loaderRate = hall ? loaders.reduce((sum, m) => sum + loaderPace(state, m), 0) : 0;
+    const stockRate = hall ? (loaderRate + apprStockPace(state) * levelPace(state)) / tripSeconds(state) : 0;
+    // Ночью ученик уходит домой (apprentice.ts stockLoop), носят только грузчики.
+    const nightStockRate = loaderRate / tripSeconds(state);
     let stockClock = 0;
     let staffTrips = 0;
     let ownerTrips = 0;
@@ -1118,7 +1123,7 @@ export function simulate({
       stats.deliveryPay = delivery.pay;
       stats.deliveryTips = delivery.tips;
       stats.deliveryMissed = delivery.missed;
-      if (!has('manager') && !has('loader') && !has('cashier')) packTime = delivery.delivered * OWNER_PACK_SECONDS;
+      if (!has('manager') && !loaders.length && !has('cashier')) packTime = delivery.delivered * OWNER_PACK_SECONDS;
     }
     const capacity = serveCapacity(state);
     // Киоски пробивают только небольшие корзины: больше, чем таких гостей, они не возьмут.
@@ -1211,7 +1216,7 @@ export function simulate({
       for (const id of sellable) {
         if (trips > 0 && onShelves(state, id) === 0 && warehouseOf(state, id) > 0) {
           const index = shelfFor(state, id);
-          state = moveToShelf(state, index, undefined, carryOf(state) + (has('loader') ? 0 : carryBonus(state))).state;
+          state = moveToShelf(state, index, undefined, carryOf(state) + (loaders.length ? 0 : carryBonus(state))).state;
           trips--;
           ownerTrips++;
         }

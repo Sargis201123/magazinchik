@@ -17,9 +17,11 @@ export const SKIN_TONES: readonly number[] = [0xf2d3ab, 0xd9a066, 0x8f563b, 0xee
 export const HAIR_TONES: readonly number[] = [0x4a2c1a, 0x181425, 0x733e39, 0xfeae34, 0xb86f50, 0x8b9bb4];
 
 /** Форма сотрудников: цвет рубашки. */
-export const UNIFORMS: Record<StaffRole, number> = { cashier: 0x5fcde4, cashier2: 0x5fcde4, cashier3: 0x5fcde4, cashier4: 0x5fcde4, cashier5: 0x5fcde4, cleaner: 0xfbf236, loader: 0xdf7126, guard: 0x306082, manager: 0xf4f4f4, baker: 0xf4f4f4, barista: 0x3e8948, cook: 0xf4f4f4 };
-/** Причёска (у охранника — форменная кепка, у пекаря — колпак). */
-export const STAFF_HAIR: Record<StaffRole, StaffHair> = { cashier: 'long', cashier2: 'ponytail', cashier3: 'bun', cashier4: 'short', cashier5: 'curly', cleaner: 'short', loader: 'short', guard: 'cap', manager: 'short', baker: 'cap', barista: 'ponytail', cook: 'short' };
+export const UNIFORMS: Record<StaffRole, number> = { cashier: 0x5fcde4, cashier2: 0x5fcde4, cashier3: 0x5fcde4, cashier4: 0x5fcde4, cashier5: 0x5fcde4, cleaner: 0xfbf236, loader: 0xdf7126, loader2: 0xdf7126, guard: 0x306082, manager: 0xf4f4f4, baker: 0xf4f4f4, barista: 0x3e8948, cook: 0xf4f4f4 };
+/** Причёска (у охранника — форменная кепка, у пекаря — колпак, у второго грузчика - вязаная шапка). */
+export const STAFF_HAIR: Record<StaffRole, StaffHair> = { cashier: 'long', cashier2: 'ponytail', cashier3: 'bun', cashier4: 'short', cashier5: 'curly', cleaner: 'short', loader: 'short', loader2: 'beanie', guard: 'cap', manager: 'short', baker: 'cap', barista: 'ponytail', cook: 'short' };
+/** Шапка второго грузчика. */
+export const LOADER2_HAT = 0x262b44;
 /** Деталь формы поверх рубашки. */
 export const STAFF_ACC: Record<StaffRole, { acc: StaffAcc; tint: number }> = {
   cashier: { acc: 'apron', tint: 0xffffff },
@@ -29,6 +31,8 @@ export const STAFF_ACC: Record<StaffRole, { acc: StaffAcc; tint: number }> = {
   cashier5: { acc: 'apron', tint: 0xffffff },
   cleaner: { acc: 'apron', tint: 0x5fcde4 },
   loader: { acc: 'vest', tint: 0xffffff },
+  // Второй грузчик (28.11): та же оранжевая форма, но жилет жёлтый и шапка - издалека не спутать с первым.
+  loader2: { acc: 'vest', tint: 0xfee761 },
   guard: { acc: 'badge', tint: 0xffffff },
   manager: { acc: 'tie', tint: 0xffffff },
   baker: { acc: 'apron', tint: 0xffffff },
@@ -66,7 +70,7 @@ export interface StaffFace {
 /** Как выглядит сотрудник в зале: кожа и волосы — как на его портрете, форма — по должности. Одно и то же каждый день. */
 export function staffLook(member: { name: number; role: StaffRole }): StaffFace {
   const tones = FACE_TONES[staffFaceIndex(member.name)];
-  // У охранника вместо волос форменная кепка, у пекаря — белый колпак.
-  const hair = member.role === 'guard' ? UNIFORMS.guard : member.role === 'baker' ? 0xffffff : tones.hair;
+  // У охранника вместо волос форменная кепка, у пекаря — белый колпак, у второго грузчика - тёмно-синяя шапка.
+  const hair = member.role === 'guard' ? UNIFORMS.guard : member.role === 'baker' ? 0xffffff : member.role === 'loader2' ? LOADER2_HAT : tones.hair;
   return { skin: tones.skin, hair, style: STAFF_HAIR[member.role], shirt: UNIFORMS[member.role], acc: STAFF_ACC[member.role].acc, accTint: STAFF_ACC[member.role].tint };
 }

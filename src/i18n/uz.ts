@@ -336,6 +336,8 @@ export const uz: Record<TextKey, string> = {
   "staff.cashier.desc": "«Doʻkoncha»dan. Butun kun sening kassangda turadi va oʻzi urib beradi — sen boshqa ishlarga boʻshsan, kassaga bosishing esa uni shoshiltiradi. Sen oʻyinda yoʻqligingda ozgina savdo qiladi",
   "staff.cleaner.desc": "Axlatni yigʻadi va hojatxonani yuvadi",
   "staff.loader.desc": "Tovarni ombordan javonlarga tashiydi",
+  "staff.loader2": "Ikkinchi yukchi",
+  "staff.loader2.desc": "Birinchisi bilan birga tovarni ombordan tashiydi, har biri oʻz javoniga: javonlar sekinroq boʻshaydi. Univermagdan boshlab",
   "staff.guard.desc": "Chiqishda oʻgʻrilarni ushlaydi",
   "trait.hardworker": "Mehnatkash",
   "trait.hardworker.desc": "25% tezroq ishlaydi, koʻproq soʻraydi",

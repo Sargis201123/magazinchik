@@ -229,9 +229,9 @@ export function acceptOrder(scene: StoreScene): void {
   scheduleOrder(scene);
 }
 
-/** Кто собирает заказы: менеджер в зале или грузчик на смене; иначе — сам хозяин. */
+/** Кто собирает заказы: менеджер в зале или грузчик (любой из двух) на смене; иначе — сам хозяин. */
 export function staffPacks(scene: StoreScene): boolean {
-  return scene.managerOnFloor || scene.workers.has('loader');
+  return scene.managerOnFloor || scene.workers.has('loader') || scene.workers.has('loader2');
 }
 
 export function nextParcel(scene: StoreScene): Parcel | undefined {

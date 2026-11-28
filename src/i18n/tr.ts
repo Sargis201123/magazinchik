@@ -324,6 +324,8 @@ export const tr: Record<TextKey, string> = {
   "staff.cashier.desc": "“Küçük dükkân”dan itibaren. Bütün gün senin kasanda durur ve kendisi okutur — sen başka işlere bakarsın, kasaya dokunman onu hızlandırır. Sen oyunda yokken de biraz satış yapar",
   "staff.cleaner.desc": "Çöpleri toplar, tuvaleti temizler",
   "staff.loader.desc": "Depodan raflara ürün taşır",
+  "staff.loader2": "İkinci reyoncu",
+  "staff.loader2.desc": "Birinciyle birlikte depodan ürün taşır, her biri ayrı bir rafa: raflar daha geç boşalır. Büyük mağazadan itibaren",
   "staff.guard.desc": "Çıkışta hırsız yakalar",
   "trait.hardworker": "Çalışkan",
   "trait.hardworker.desc": "%25 daha hızlı, daha çok ister",

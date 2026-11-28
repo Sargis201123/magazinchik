@@ -278,11 +278,15 @@ export const STORE_LEVELS: StoreLevel[] = [
   { nameKey: 'store.l1', cost: 0, slots: 3, warehouse: 20, rent: 140, utilities: 40, power: 30, guests: 1, maxCustomers: 6 },
   { nameKey: 'store.l2', cost: 1500, slots: 7, warehouse: 45, rent: 350, utilities: 70, power: 50, guests: 1.3, maxCustomers: 8 },
   { nameKey: 'store.l3', cost: 4000, slots: 9, warehouse: 90, rent: 600, utilities: 110, power: 80, guests: 1.6, maxCustomers: 10 },
-  { nameKey: 'store.l4', cost: 20000, slots: 14, warehouse: 150, rent: 1000, utilities: 160, power: 120, guests: 1.9, maxCustomers: 12 },
-  { nameKey: 'store.l5', cost: 40000, slots: 17, warehouse: 230, rent: 1500, utilities: 230, power: 170, guests: 2.2, maxCustomers: 14 },
+  // 28.11 (автор доиграл до «Универмага»: «к вечеру закончились все полки, склад нужно больше»): склады с
+  // «Супермаркета» больше - 150/230/320 стало 220/350/480. Замер e2e на «Универмаге» в день часа пика (4 кассы,
+  // склад без улучшений): со складом 230 к 90% дня 5 полок из 17 стояли «пусто», кончались мясо и вода; с 350,
+  // запасом побольше и вторым грузчиком - товара на полках к вечеру в полтора раза больше (docs/BALANCE.md, 28.11).
+  { nameKey: 'store.l4', cost: 20000, slots: 14, warehouse: 220, rent: 1000, utilities: 160, power: 120, guests: 1.9, maxCustomers: 12 },
+  { nameKey: 'store.l5', cost: 40000, slots: 17, warehouse: 350, rent: 1500, utilities: 230, power: 170, guests: 2.2, maxCustomers: 14 },
   // Гипермаркет — переезд в здание «Гиганта» за дорогой, когда там уже открыт свой филиал (branch.ts):
   // старый магазин становится филиалом. Цена подобрана симулятором (docs/BALANCE.md «Гипермаркет»).
-  { nameKey: 'store.l6', cost: 120000, slots: 22, warehouse: 320, rent: 2300, utilities: 340, power: 260, guests: 5, maxCustomers: 20 },
+  { nameKey: 'store.l6', cost: 120000, slots: 22, warehouse: 480, rent: 2300, utilities: 340, power: 260, guests: 5, maxCustomers: 20 },
 ];
 
 /**
@@ -307,7 +311,7 @@ export const LATE_PENALTY = 0.1;
 export const START_DEBT = 500;
 export const DEBT_PAYMENT = 250;
 
-export type StaffRole = 'cashier' | 'cashier2' | 'cashier3' | 'cashier4' | 'cashier5' | 'cleaner' | 'loader' | 'guard' | 'manager' | 'baker' | 'barista' | 'cook';
+export type StaffRole = 'cashier' | 'cashier2' | 'cashier3' | 'cashier4' | 'cashier5' | 'cleaner' | 'loader' | 'loader2' | 'guard' | 'manager' | 'baker' | 'barista' | 'cook';
 
 /**
  * Сотрудники: каждый забирает у игрока одно ручное дело. Зарплата — базовая за месяц.
@@ -322,6 +326,9 @@ export const STAFF_ROLES: Record<StaffRole, { nameKey: TextKey; descKey: TextKey
   cashier5: { nameKey: 'staff.cashier5', descKey: 'staff.cashier5.desc', wage: 420 },
   cleaner: { nameKey: 'staff.cleaner', descKey: 'staff.cleaner.desc', wage: 280 },
   loader: { nameKey: 'staff.loader', descKey: 'staff.loader.desc', wage: 350 },
+  // 28.11 (автор, «Универмаг»: «второй грузчик, чтоб расставлял»): второй грузчик - с «Универмага». Носят вдвоём, к
+  // одной полке не идут (loader.ts shelfToFill); зарплата - как у первого.
+  loader2: { nameKey: 'staff.loader2', descKey: 'staff.loader2.desc', wage: 350, minLevel: 4 },
   guard: { nameKey: 'staff.guard', descKey: 'staff.guard.desc', wage: 490 },
   // Менеджер зала — только в супермаркете и больше: организует работу (все быстрее), сам
   // заказывает срочный подвоз, когда товар кончился, и встаёт за кассу вместо отсутствующего.
@@ -360,8 +367,8 @@ const SKILL_PAY = [0.85, 1, 1.3];
 export const STICKY_SKIM = 0.04;
 /** Навык растёт каждые столько месяцев работы. */
 export const MONTHS_PER_SKILL = 2;
-/** Сколько сотрудников помещается в помещении каждого уровня (в больших — все должности, с поваром). */
-export const STAFF_LIMIT = [1, 3, 5, 10, 11, 12];
+/** Сколько сотрудников помещается в помещении каждого уровня (в больших — все должности, с поваром и вторым грузчиком). */
+export const STAFF_LIMIT = [1, 3, 5, 10, 12, 13];
 
 export interface StaffMember {
   role: StaffRole;

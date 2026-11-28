@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, type Shelf, type StaffMember, type StoreState } from '../src/game/economy';
-import { levelPace, loaderLoad, loaderPace, loaderSpeed, LOADER_WALK_MAX, shelfToFill, STAFF_LEVEL_PACE, TRIP_SECONDS, tripSeconds } from '../src/game/loader';
+import { isLoaderRole, levelPace, loaderLoad, loaderPace, loadersOf, loaderSpeed, LOADER_WALK_MAX, shelfToFill, STAFF_LEVEL_PACE, TRIP_SECONDS, tripSeconds } from '../src/game/loader';
+import { roleOpen, staffLimit, STAFF_ROLES, hire } from '../src/game/economy';
+import { candidatesFor } from '../src/game/staff';
+import { staffLook } from '../src/game/staffLook';
 import { warehouseSpeed } from '../src/game/gear';
 import { staffCarry } from '../src/game/upgrades';
 import { simulate } from '../src/game/simulate';
@@ -46,6 +49,14 @@ describe('какую полку грузчик пополняет', () => {
     expect(shelfToFill(both)).toBe(1);
   });
 
+  it('к полке, куда уже несут (второй грузчик, ученик), не идёт - берёт следующую', () => {
+    const s = shop({ level: 4, shelves: [drinks(2, 2), drinks(0, 22), drinks(6, 6)], warehouse: { water: units(30), juice: units(30) } });
+    expect(shelfToFill(s)).toBe(1);
+    expect(shelfToFill(s, new Set([1]))).toBe(0);
+    expect(shelfToFill(s, new Set([1, 0]))).toBe(2);
+    expect(shelfToFill(s, new Set([0, 1, 2]))).toBe(-1);
+  });
+
   it('почти полную полку не трогает, нести нечего - -1', () => {
     const full = shop({ level: 4, shelves: [drinks(11, 11)], warehouse: { water: units(30), juice: units(30) } });
     expect(shelfToFill(full)).toBe(-1);
@@ -62,6 +73,37 @@ describe('какую полку грузчик пополняет', () => {
 
   it('тележка сотрудника тоже растёт с помещением', () => {
     expect(staffCarry(shop({ level: 4 }))).toBe(2 * staffCarry(shop({ level: 0 })));
+  });
+});
+
+// 28.11, автор доиграл до «Универмага»: «второй грузчик, чтоб расставлял». Вторая должность грузчика - с «Универмага».
+describe('второй грузчик', () => {
+  const second: StaffMember = { name: 2, role: 'loader2', skill: 1, wage: 350, months: 0 };
+
+  it('открывается с «Универмага», зарплата как у первого, место в штате есть', () => {
+    expect(roleOpen(shop({ level: 3 }), 'loader2')).toBe(false);
+    expect(roleOpen(shop({ level: 4 }), 'loader2')).toBe(true);
+    expect(roleOpen(shop({ level: 5 }), 'loader2')).toBe(true);
+    expect(STAFF_ROLES.loader2.wage).toBe(STAFF_ROLES.loader.wage);
+    expect(staffLimit(shop({ level: 4 }))).toBe(12);
+    expect(staffLimit(shop({ level: 5 }))).toBe(13);
+    // Кандидаты свои, не те же, что у первого грузчика.
+    expect(candidatesFor(30, 0, 'loader2').map((c) => c.role)).toEqual(['loader2', 'loader2', 'loader2']);
+    expect(candidatesFor(30, 0, 'loader2').map((c) => c.name)).not.toEqual(candidatesFor(30, 0, 'loader').map((c) => c.name));
+    // Нанимается вместе с первым.
+    const both = hire(hire(shop({ level: 4, money: 5000 }), loader)!, second)!;
+    expect(loadersOf(both).map((m) => m.role)).toEqual(['loader', 'loader2']);
+    expect(isLoaderRole('loader2')).toBe(true);
+    expect(isLoaderRole('cleaner')).toBe(false);
+  });
+
+  it('в зале его не спутать с первым: та же форма, но шапка и жёлтый жилет', () => {
+    const a = staffLook({ name: 3, role: 'loader' });
+    const b = staffLook({ name: 3, role: 'loader2' });
+    expect(b.shirt).toBe(a.shirt);
+    expect(b.style).not.toBe(a.style);
+    expect(b.accTint).not.toBe(a.accTint);
+    expect(b.skin).toBe(a.skin);
   });
 });
 
@@ -86,6 +128,12 @@ describe('симулятор: Трафик v2', () => {
       expect(r.levelDay[3]).not.toBeNull();
       expect(r.bankruptDay).toBeNull();
     }
+  });
+
+  it('на «Универмаге» базовый игрок берёт второго грузчика', () => {
+    const r = simulate({ days: 120, seed: 1, hall: true });
+    expect(r.levelDay[4]).not.toBeNull();
+    expect(r.final.staff.map((m) => m.role)).toContain('loader2');
   });
 
   it('грузчик делает ходки по времени, как в сцене: 5-40 за день, а не 60', () => {

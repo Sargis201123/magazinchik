@@ -324,6 +324,8 @@ export const es: Record<TextKey, string> = {
   "staff.cashier.desc": "Desde la «Tiendita». Atiende tu caja todo el día y cobra solo: tú quedas libre para otras tareas, y si tocas la caja lo apuras. Mientras no estás en el juego, vende un poco",
   "staff.cleaner.desc": "Recoge la basura y limpia el baño",
   "staff.loader.desc": "Lleva productos del almacén a los estantes",
+  "staff.loader2": "Segundo reponedor",
+  "staff.loader2.desc": "Lleva productos del almacén junto con el primero, cada uno a un estante distinto: los estantes se vacían más despacio. Desde el gran almacén",
   "staff.guard.desc": "Atrapa ladrones en la salida",
   "trait.hardworker": "Trabajador",
   "trait.hardworker.desc": "25% más rápido, pide más",

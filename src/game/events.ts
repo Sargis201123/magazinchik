@@ -7,6 +7,7 @@
 
 import type { TextKey } from '../i18n/ru';
 import {
+  DAY_SECONDS,
   PRODUCTS,
   sellableProducts,
   type ProductId,
@@ -34,6 +35,17 @@ export const INSPECTION_PASS_RATING = 0.2;
 /** Провал проверки СЭС: −0,15 рейтинга (было −0,3 — самое тяжёлое наказание за одну гнилую бумажку). */
 export const INSPECTION_FAIL_RATING = 0.15;
 export const RUSH_SECONDS = 20;
+/** С какого помещения закупка знает про час пик: с «Супермаркета» (rushBoost). */
+export const RUSH_BUY_FROM_LEVEL = 3;
+/**
+ * Час пик сегодня (план дня есть с утра): 20 секунд гости идут вдвое чаще - за день их на 20/90 больше. 28.11, замер
+ * e2e «Универмаг», день 111: прогноз 252 гостя, пришло 362 - закупка не знала про час пик, к вечеру полки пустели.
+ * Закупка (restock.ts restockTarget) в этот день держит запас ×1,2 и на гостей часа пика - с «Супермаркета». В маленьком
+ * магазине час пик - это штука-две каждого товара, их покрывает обычный запас ×1,2, а прибавка там шла в порчу
+ * (симулятор: с ней во всех помещениях ларёк и «Магазинчик» теряли деньги, «Минимаркет» открывался позже на 1-2 дня).
+ */
+export const rushBoost = (state: StoreState): number =>
+  state.level >= RUSH_BUY_FROM_LEVEL && state.plan?.day === state.day && state.plan.rushAt !== undefined ? 1 + RUSH_SECONDS / DAY_SECONDS : 1;
 /** Эдуард жалуется инспектору — внеплановая проверка. */
 export const SNITCH_FROM_DAY = 14;
 export const SNITCH_CHANCE = 0.05;

@@ -32,7 +32,7 @@ import { carryBonus } from '../game/owner';
 import { MANAGER_QTY, managerPick } from '../game/urgent';
 import { urgentSaving } from '../game/managerLog';
 import { binCapacity, gearTier } from '../game/gear';
-import { loaderLoad, loaderSpeed, LOADER_WALK_MAX, shelfToFill } from '../game/loader';
+import { isLoaderRole, loaderLoad, loaderSpeed, LOADER_WALK_MAX, shelfToFill } from '../game/loader';
 import { registerOfRole, RELIEF_ROLE } from '../game/registers';
 import { note } from '../game/reviews';
 import {
@@ -562,6 +562,7 @@ export function syncStaff(scene: StoreScene): void {
   scene.reliefReady = false;
   scene.managerOnFloor = false;
   scene.claimedTrash.clear();
+  scene.stocking.clear();
   if (scene.binBy === 'cleaner') {
     scene.binFill = Math.min(binCapacity(scene.state), scene.binFill + scene.bagCarried);
     scene.bagCarried = 0;
@@ -602,6 +603,7 @@ export function syncStaff(scene: StoreScene): void {
       cashier5: cashierLoop,
       cleaner: cleanerLoop,
       loader: loaderLoop,
+      loader2: loaderLoop,
       guard: null,
       manager: managerLoop,
       baker: food.bakerLoop,
@@ -654,6 +656,9 @@ export function workerHome(scene: StoreScene, role: StaffRole): { x: number; y: 
       return { x: wc.x - 18, y: wc.spotY + 8 };
     case 'loader':
       return { x: warehouse.doorway.x + 6, y: warehouse.doorway.y - 18 };
+    case 'loader2':
+      // Второй грузчик ждёт выше по проходу у стены - не на плече у первого.
+      return { x: warehouse.doorway.x + 6, y: warehouse.doorway.y - 36 };
     case 'guard':
       return { x: door.x + 22, y: door.y - 14 };
     case 'manager':
@@ -694,12 +699,12 @@ export function workerWait(scene: StoreScene, w: Worker, ms: number): Promise<vo
 export function workerPace(scene: StoreScene, w: Worker): number {
   const pace = fullPace(scene, w);
   // Грузчик не быстрее ×4 шага (game/loader.ts LOADER_WALK_MAX): остаток уходит в ношу (stockShelf load).
-  return w.member.role === 'loader' ? Math.min(pace, LOADER_WALK_MAX) : pace;
+  return isLoaderRole(w.member.role) ? Math.min(pace, LOADER_WALK_MAX) : pace;
 }
 
 /** Скорость сотрудника без предела шага грузчика. */
 function fullPace(scene: StoreScene, w: Worker): number {
-  return workSpeed(w.member) * managerBoost(scene.state) * (w.member.role === 'loader' ? loaderSpeed(scene.state) : 1);
+  return workSpeed(w.member) * managerBoost(scene.state) * (isLoaderRole(w.member.role) ? loaderSpeed(scene.state) : 1);
 }
 
 /**
@@ -957,7 +962,17 @@ export function nearestTrash(scene: StoreScene, x: number, y: number): Phaser.Ga
   return best;
 }
 
-/** Грузчик носит товар со склада на полки, где он кончается. */
+/** Кто-то пошёл со склада к полке index: другие (второй грузчик, ученик) к ней не идут, пока он не положил. */
+export function claimShelf(scene: StoreScene, index: number, who: Phaser.GameObjects.Container): void {
+  scene.stocking.set(index, who);
+}
+
+/** Положил (или бросил) - полка снова свободна для других. Чужую отметку (после пересадки персонала) не трогаем. */
+export function releaseShelf(scene: StoreScene, index: number, who: Phaser.GameObjects.Container): void {
+  if (scene.stocking.get(index) === who) scene.stocking.delete(index);
+}
+
+/** Грузчик носит товар со склада на полки, где он кончается. Грузчиков двое - каждый к своей полке. */
 export async function loaderLoop(scene: StoreScene, w: Worker, gen: number): Promise<void> {
   while (scene.alive(gen)) {
     // Заказ на дом без менеджера в зале собирает грузчик: склад и так его.
@@ -966,25 +981,31 @@ export async function loaderLoop(scene: StoreScene, w: Worker, gen: number): Pro
       await deliveries.packParcel(scene, w, gen, parcel);
       continue;
     }
-    const index = scene.running ? shelfToFill(scene.state) : -1;
+    const index = scene.running ? shelfToFill(scene.state, scene.stocking) : -1;
     if (index < 0) {
       if (Phaser.Math.Distance.Between(w.sprite.x, w.sprite.y, w.home.x, w.home.y) > 2) await workerWalk(scene, w, w.home.x, w.home.y);
       await scene.wait(400);
       continue;
     }
-    const { doorway, pickup } = scene.layout.warehouse;
-    const route = shelves.routeTo(scene, index);
-    await workerWalkVia(scene, w, [doorway, pickup]);
-    await workerWait(scene, w, PICKUP_MS);
-    if (!scene.alive(gen)) return;
-    w.carried.setVisible(true);
-    await workerWalkVia(scene, w, [doorway, ...route]);
-    await workerWait(scene, w, PLACE_MS);
-    if (!scene.alive(gen)) return;
-    w.carried.setVisible(false);
-    stockShelf(scene, index, w.sprite, loaderLoad(fullPace(scene, w)));
-    credit(scene, w.member.role);
-    // От ларя на улице — обратно в зал через дверь.
-    await workerWalkVia(scene, w, route.slice(0, -1).reverse());
+    claimShelf(scene, index, w.sprite);
+    try {
+      const { doorway, pickup } = scene.layout.warehouse;
+      const route = shelves.routeTo(scene, index);
+      await workerWalkVia(scene, w, [doorway, pickup]);
+      await workerWait(scene, w, PICKUP_MS);
+      if (!scene.alive(gen)) return;
+      w.carried.setVisible(true);
+      await workerWalkVia(scene, w, [doorway, ...route]);
+      await workerWait(scene, w, PLACE_MS);
+      if (!scene.alive(gen)) return;
+      w.carried.setVisible(false);
+      stockShelf(scene, index, w.sprite, loaderLoad(fullPace(scene, w)));
+      credit(scene, w.member.role);
+      releaseShelf(scene, index, w.sprite);
+      // От ларя на улице — обратно в зал через дверь.
+      await workerWalkVia(scene, w, route.slice(0, -1).reverse());
+    } finally {
+      releaseShelf(scene, index, w.sprite);
+    }
   }
 }

@@ -10,6 +10,7 @@ import { bigDayDemand } from './bigday';
 import { bakeModeOf, bakeryWorking, stockOf, usualSales } from './bakery';
 import { ovenBatch, ovenBatchCost } from './gear';
 import { AUTO_RESERVE, type ReorderPlan } from './reorder';
+import { rushBoost } from './events';
 import { lineInputNeed } from './lines';
 import { SUPPLIER_IDS, SUPPLIERS, supplierOpen, type SupplierId } from './suppliers';
 
@@ -32,10 +33,21 @@ export function bestOffer(
 }
 
 /**
+ * Запас к открытию сверх ожидаемых продаж: ×1,2, а в большом магазине для того, что не испортится за пару дней, - больше.
+ * 28.11 (автор на «Универмаге»: «к вечеру закончились все полки, закуп больше»): разброс гостей по дням (час пик,
+ * погода) там в штуках крупнее, а подвоз днём дороже утренней закупки. «Супермаркет» - ×1,3, «Универмаг» и
+ * «Гипермаркет» - ×1,4. Мясо, молоко, хлеб, выпечка (срок 3 дня и меньше) - как было: лишнее испортится.
+ */
+export const RESERVE_STEP = 0.1;
+export const restockReserve = (state: StoreState, pid: ProductId): number =>
+  AUTO_RESERVE + (PRODUCTS[pid].shelfLife > 3 ? RESERVE_STEP * Math.min(2, Math.max(0, state.level - 2)) : 0);
+
+/**
  * Сколько штук держать к открытию — по той же модели спроса, по которой покупатели выбирают товар:
  * сезон, погода, акции, ценовая война, своя марка, здания района, и насколько им нравится цена.
  * Особый день не учитываем: о нём узнают только при открытии. Продажи прошлых дней занижают спрос
- * (чего не было на полке, того и не продали), поэтому из модели и истории берём большее.
+ * (чего не было на полке, того и не продали), поэтому из модели и истории берём большее. Час пик известен с утра
+ * (events.ts rushBoost): в этот день берём больше.
  */
 export function restockTarget(state: StoreState, pid: ProductId, guests: number): number {
   const weight = (id: ProductId) =>
@@ -55,7 +67,13 @@ export function restockTarget(state: StoreState, pid: ProductId, guests: number)
   // встаёт на полки, и прежний потолок (полки + 12 штук) оставлял пустые полки к обеду при полупустом складе (замер в
   // сцене на «Универмаге»: сока купили 24, а хотели 36 — 25 гостей ушли ни с чем). В ларьке склад мал — как было.
   const stash = Math.max(CARRY * 2, warehouseCapacity(state) / pool.length);
-  return Math.ceil(Math.min(Math.max(usual, modelled) * AUTO_RESERVE, room / neighbours + stash));
+  const want = Math.max(usual, modelled);
+  // Час пик (events.ts rushBoost): запас не меньше ×1,2 и на его гостей - ×1,46 для всего, и для мяса с молоком.
+  // Не поверх ×1,4: тот запас нескоропортящегося уже покрывает лишних гостей, а ×1,4 × 1,22 в симуляторе шло на
+  // склад мёртвым грузом и в порчу (деньги к 150-му дню у «Закупать сам» -6% против -0% так).
+  const reserve = Math.max(restockReserve(state, pid), AUTO_RESERVE * rushBoost(state));
+  // Запас сверх ×1,2 ложится на склад сверх доли товара (иначе потолок «полки + доля склада» его бы срезал).
+  return Math.ceil(Math.min(want * reserve, room / neighbours + Math.max(stash, want * (reserve - AUTO_RESERVE))));
 }
 
 /** Сколько закладок своей печи за день считаем, закупая хлеб: пекарь успевает больше, но утром полки пустые. */
