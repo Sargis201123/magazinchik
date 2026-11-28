@@ -2871,7 +2871,7 @@ export const en: Record<TextKey, string> = {
   'goal.weekly': 'Weekly challenges: {n}/{total}',
   "goal.giantBuild": "Giant opens in {n} day(s)",
   "goal.giantBattle": "Battle: {n} / {target} 💰 · {r}★",
-  "goal.giantRematch": "Rematch with the Giant in {n} day(s)",
+  "goal.giantRematch": "Giant rematch in {n} day(s)",
   'goal.next.debt': 'Keep trading: the debt goes down with the weekly bill. To pay earlier — Growth → Debt.',
   'goal.next.debtFirst': 'Pay off the debt first (Growth → Debt): you cannot move with a debt.',
   'goal.next.level': 'Trade and save up. Once you have enough, move in the morning on the Growth tab.',

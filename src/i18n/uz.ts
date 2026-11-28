@@ -2864,7 +2864,7 @@ export const uz: Record<TextKey, string> = {
   "goal.weekly": "Hafta sinovlari: {n}/{total}",
   "goal.giantBuild": "«Gigant» {n} kunda ochiladi",
   "goal.giantBattle": "Jang: {n} / {target} 💰 · {r}★",
-  "goal.giantRematch": "«Gigant» bilan revansh {n} kundan keyin",
+  "goal.giantRematch": "«Gigant» bilan revansh {n} kunda",
   "goal.next.debt": "Savdo qil: qarz haftalik toʻlov bilan kamayadi. Oldinroq uzish — «Rivojlanish» → «Qarz».",
   "goal.next.debtFirst": "Avval qarzni uz («Rivojlanish» → «Qarz»): qarz bilan koʻchib boʻlmaydi.",
   "goal.next.level": "Savdo qil va pul yigʻ. Pul yetsa — ertalab «Rivojlanish» boʻlimida koʻch.",

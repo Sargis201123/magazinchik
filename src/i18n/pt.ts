@@ -2865,7 +2865,7 @@ export const pt: Record<TextKey, string> = {
   "goal.weekly": "Desafios da semana: {n}/{total}",
   "goal.giantBuild": "«Gigante» abre em {n} dia(s)",
   "goal.giantBattle": "Batalha: {n} / {target} 💰 · {r}★",
-  "goal.giantRematch": "Revanche com o «Gigante» em {n} dia(s)",
+  "goal.giantRematch": "«Gigante»: revanche em {n} dia(s)",
   "goal.next.debt": "Continue vendendo: a dívida diminui com a conta semanal. Para pagar antes — «Evolução» → «Dívida».",
   "goal.next.debtFirst": "Primeiro pague a dívida («Evolução» → «Dívida»): com dívida não dá para se mudar.",
   "goal.next.level": "Venda e junte dinheiro. Quando der, mude-se de manhã na aba «Evolução».",
