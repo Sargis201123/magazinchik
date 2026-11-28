@@ -27,12 +27,14 @@ import { todayLocal } from '../platform/live';
 import { askForHelp, askWriteAccessOnce, claimHelp, sendHelp, socialInfo } from '../platform/social';
 import { HELP_REWARD, HELP_THANKS, helpAsked, helpGiven, markHelpAsked, takeHelp } from '../game/help';
 import { reportProgress, track, writeAnswer } from '../platform/analytics';
+import { GIANT_PHASE_CODE } from '../game/giant';
 import { decorItem } from '../game/decor';
 import { endSale, WEEK_IDS, WEEK_STEPS, WEEKS } from '../game/weeks';
 import { onbDone } from '../game/onboarding';
 import { eveningSceneCard, firstGiftCard, sayInline } from '../ui/onboarding';
 import { tutDayEnd, tutPass, tutStep } from '../game/tutorial';
-import { shareDay as shareDayCard } from '../platform/shareCard';
+import { shareDay as shareDayCard, type ShareMode } from '../platform/shareCard';
+import { INVITE_FROM } from '../game/invite';
 import { payFriend } from '../platform/multiplayer';
 import { friendsAtWork } from '../game/staff';
 import { kitchenOpen } from '../game/kitchen';
@@ -47,7 +49,7 @@ import { goodwillOf } from '../game/goodwill';
 import { lossAdvice, queueAdviceKey } from '../game/losses';
 import { fpsSummary } from '../platform/quality';
 import { BOX_FROM_DAY, BOX_OPENS_DAY, firstDayGift, gentleDay, grannyBox, grannyStays, learningEvening, quietRating } from '../game/firstday';
-import { tomorrowTeaser } from '../game/nudge';
+import { dreamTeaser, tomorrowTeaser } from '../game/nudge';
 import { teaserText } from '../ui/nudge';
 import { vanEventName, vanResultText, vanRoadText } from '../ui/vanText';
 import { lotteryDay, WIN_BONUS } from '../game/lottery';
@@ -369,6 +371,9 @@ export function finishDay(scene: StoreScene): void {
   // Пассивные доходы в аналитику (27.11): сколько за вечер дали двор и прокат - видно в D1 по дням.
   if (night.yard) track('yard_day', finishedDay, night.yard);
   if (rental) track('rental_day', finishedDay, rental.income);
+  // «Гигант» сменил фазу этой ночью (28.11): стройка видна с утра, битва, победа, поражение - видно в D1, где бросают.
+  const giantNow = night.state.giant;
+  if (giantNow && giantNow.phase !== before.giant?.phase) track('giant_phase', night.state.day, GIANT_PHASE_CODE[giantNow.phase]);
   // Автоматы в подвале (game/basement.ts): сколько дали за вечер (после доли «крыши») или облава.
   const slots = night.slots;
   if (slots) extra.push([t('bsm.summary'), slots.raid ? t('bsm.raid', { n: slots.raid.n, fine: slots.raid.fine }) : t('bsm.summaryValue', { n: slots.players, sum: slots.income - slots.share })]);
@@ -459,7 +464,9 @@ export function finishDay(scene: StoreScene): void {
   track('day_end', finishedDay, scene.stats.revenue);
   // 27.11 (полки на «Универмаге»): сколько ушли ни с чем у пустой полки и сколько ходок сделал грузчик - видно в D1.
   track('lost_empty', finishedDay, scene.stats.lostWhy?.empty ?? 0);
-  if (scene.stats.work?.loader) track('loader_trips', finishedDay, scene.stats.work.loader);
+  // 28.11: второй грузчик (с «Универмага») - в ту же метку: ходки обоих вместе.
+  const loaderTrips = (scene.stats.work?.loader ?? 0) + (scene.stats.work?.loader2 ?? 0);
+  if (loaderTrips) track('loader_trips', finishedDay, loaderTrips);
   // Вовлечённость: сколько моментов дня поймали из показанных и сколько заданий дня выполнили.
   if (scene.stats.momentsShown) {
     track('moments_seen', finishedDay, scene.stats.momentsShown);
@@ -552,7 +559,7 @@ export function finishDay(scene: StoreScene): void {
         if (gifted) firstGiftCard(evening);
         else evening();
       },
-      (button) => void shareDay(scene, button, finishedDay),
+      (button, mode) => void shareDay(scene, button, finishedDay, mode),
       teaser,
       scene.state.bankrupt ? undefined : tomorrowLines(scene),
       firstDay,
@@ -591,6 +598,9 @@ export const WRITE_ASK_MS = 3000;
  */
 export function tomorrowLines(scene: StoreScene): string[] {
   const lines = [teaserText(tomorrowTeaser(scene.state))];
+  // Итоги 1-го дня новичка: на мечту уже хватает - утром бабушка поведёт её ставить (game/nudge.ts dreamTeaser).
+  const dream = dreamTeaser(scene.state);
+  if (dream) lines.push(teaserText(dream));
   const order = orderTeaser(scene.state);
   if (order) lines.push(teaserText(order));
   // Бабушкина шкатулка (firstday.ts): вечером первого дня — что она её оставила, накануне — что завтра откроется.
@@ -659,9 +669,13 @@ export async function takeFriendHelp(scene: StoreScene): Promise<void> {
   toast('assets/ico_handshake.png', t('help.came.title'), t('help.came.text', { names: shown, sum: names.length * HELP_THANKS }));
 }
 
-/** «Поделиться итогами»: карточка в историю Telegram, в окно «Поделиться» или в чат с ботом. */
-export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day: number): Promise<void> {
+/**
+ * «Поделиться итогами»: карточка другу окном Telegram (mode friend - это и приглашение: invite_tap 3),
+ * в историю (mode story) или в чат с ботом.
+ */
+export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day: number, mode: ShareMode = 'friend'): Promise<void> {
   if (button.disabled) return;
+  if (mode === 'friend') track('invite_tap', day, INVITE_FROM.summary);
   button.disabled = true;
   const label = button.textContent;
   button.textContent = t('share.wait');
@@ -676,6 +690,7 @@ export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day
       rating: scene.state.rating,
     },
     scene.dayShot,
+    mode,
   );
   button.textContent = label;
   button.disabled = false;

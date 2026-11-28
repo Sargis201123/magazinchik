@@ -5,9 +5,9 @@
 // Всё — только для нового начала (onboarding === 'play'): старые сохранения и прежнее начало идут как раньше.
 
 import type { TextKey } from '../i18n/ru';
-import { nextStoreLevel, SHELF_KINDS, type StoreState } from './economy';
+import { buyShelf, newGame, nextStoreLevel, shelfCapacity, onShelves, PRODUCT_IDS, PRODUCTS, sellableProducts, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, warehouseOf, type Category, type ProductId, type StoreState } from './economy';
 import { decorItem, type DecorId } from './decor';
-import { dreamShelf, markOnb, onbDone, playDayOne } from './onboarding';
+import { dreamShelf, markOnb, onbDone, playDayOne, startCohort } from './onboarding';
 import type { Goal } from './nudge';
 
 /** Сколько первых дней тихие: без технических окон, цель — мечта, о долге — только тёплой историей. */
@@ -64,6 +64,48 @@ export const praiseAt = (s: StoreState, combo: number, own: number): boolean =>
  */
 export const gentleDay = (s: StoreState): boolean => playDayOne(s);
 
+/** Сколько штук товара всего (склад и полки). */
+const stockTotal = (s: StoreState, id: ProductId): number => (s.warehouse[id]?.length ?? 0) + onShelves(s, id);
+
+/**
+ * Подвоз - только если не хватает хотя бы такой доли стартового запаса. Посреди дня игра сохраняется по событиям,
+ * чаще всего - на первой продаже: вернулся - не хватает штуки-другой. Без порога единственный подвоз уходил на 1 штуку
+ * (живой прогон 28.11), а когда товар потом кончался по-настоящему, второго уже не было.
+ */
+const REFILL_MIN_SHARE = 0.25;
+
+/**
+ * Новичок закрыл игру посреди первого дня (28.11: из 6 ушедших в 1-й день не вернулся никто): при входе день
+ * начинается заново, а склад и полки - как в сохранении, часто уже пустые («0/20»), а закупки в первый день нет -
+ * через минуту «Нет товара». Бабушка «подвезла товар»: каждого товара - до стартового запаса новой игры (только
+ * если сейчас меньше), бесплатно, сколько влезет на склад, и сразу на полки. Один раз за игру (шаг refill):
+ * выйти и зайти ещё раз за товаром нельзя. День ещё не начинался (новая игра) или товара и так почти столько же,
+ * сколько в начале (не хватает меньше REFILL_MIN_SHARE), - null, и подвоз остаётся на потом.
+ */
+export function dayOneRefill(s: StoreState): { state: StoreState; units: number } | null {
+  if (!playDayOne(s) || onbDone(s, 'refill') || !(onbDone(s, 'open') || onbDone(s, 'ribbon'))) return null;
+  const start = startCohort(newGame(), 'play');
+  const startUnits = PRODUCT_IDS.reduce((sum, id) => sum + stockTotal(start, id), 0);
+  const missing = PRODUCT_IDS.reduce((sum, id) => sum + Math.max(0, stockTotal(start, id) - stockTotal(s, id)), 0);
+  if (missing < startUnits * REFILL_MIN_SHARE) return null;
+  let next = shelveAll(s);
+  let units = 0;
+  // Склад маленький: что не влезло - на полки, и ещё раз.
+  for (let pass = 0; pass < 3; pass++) {
+    let added = 0;
+    for (const id of PRODUCT_IDS) {
+      const need = Math.min(stockTotal(start, id) - stockTotal(next, id), warehouseCapacity(next) - warehouseCount(next));
+      if (need <= 0) continue;
+      next = { ...next, warehouse: { ...next.warehouse, [id]: [...(next.warehouse[id] ?? []), ...Array.from({ length: need }, () => ({ age: 0 }))] } };
+      added += need;
+    }
+    if (!added) break;
+    units += added;
+    next = shelveAll(next);
+  }
+  return units ? { state: markOnb(next, 'refill'), units } : null;
+}
+
 /**
  * Рейтинг тихих дней не падает (может расти): before — утром, after — после ночи, s — ещё до ночи (день — тот,
  * что кончился). Первый день — праздник с бабушкой (А); во 2-й и 3-й новичок впервые сам и за кассой, и у полок,
@@ -108,6 +150,8 @@ export function dreamGoal(s: StoreState): Goal | null {
       params: { name: SHELF_KINDS[kind].nameKey, n: Math.min(s.money, cost), cost },
       progress: clamp01(s.money / cost),
       next: s.money >= cost ? 'goal.next.dreamReady' : 'goal.next.dream',
+      // Полная полоска ничего не говорит, а призыв «купи утром» с ней не влезал в 390 px (28.11).
+      call: s.money >= cost,
     };
   }
   const next = nextStoreLevel(s);
@@ -121,6 +165,62 @@ export function dreamGoal(s: StoreState): Goal | null {
     next: 'goal.next.dreamGrow',
   };
 }
+
+// ---------- Мечта сбылась: 2-е и 3-е утро (28.11) ----------
+
+/**
+ * Новичок покупает полку kind - и это его мечта: та, что сейчас стоит целью на экране (тихие дни), и она
+ * ещё не сбывалась. После тихих дней цель на экране - глава, и покупка полки праздником уже не встречается.
+ */
+export const isDreamBuy = (s: StoreState, kind: Category): boolean => quietDays(s) && !onbDone(s, 'dream') && dreamShelf(s) === kind;
+
+/**
+ * Купить полку. Мечта новичка - ещё и шаг 'dream' с днём и видом полки (dream: true - праздник «Мечта сбылась!»
+ * и событие onb_dream). null - купить нельзя: нет места, денег или отдел закрыт.
+ */
+export function buyShelfDream(s: StoreState, kind: Category): { state: StoreState; dream: boolean } | null {
+  const bought = buyShelf(s, kind);
+  if (!bought) return null;
+  if (!isDreamBuy(s, kind)) return { state: bought, dream: false };
+  const marked = markOnb(bought, 'dream');
+  return { state: { ...marked, onb: { ...marked.onb, done: marked.onb?.done ?? [], dream: { day: s.day, kind } } }, dream: true };
+}
+
+/** Мечта сбылась сегодня: бабушка радуется ей, а не просто зовёт открывать (ui/morning.ts). */
+export const dreamToday = (s: StoreState): boolean => s.onb?.dream?.day === s.day;
+
+/**
+ * Мечта сбылась сегодня, а стоит пустая: её товара нет ни на полках, ни на складе. Бабушка зовёт наполнить её
+ * («Закупить нужное», nudge.ts dreamLead) или, если закупка не может (склад забит, денег нет), - «завтрашней закупкой».
+ */
+export function dreamEmpty(s: StoreState): boolean {
+  const dream = s.onb?.dream;
+  if (!dream || dream.day !== s.day) return false;
+  const goods = sellableProducts(s).filter((id) => PRODUCTS[id].category === dream.kind);
+  return goods.length > 0 && goods.every((id) => onShelves(s, id) + warehouseOf(s, id) === 0);
+}
+
+/** Сколько штук бабушка кладёт на новоселье в пустую мечту. */
+export const DREAM_GIFT = 4;
+
+/**
+ * Мечта сбылась, а сегодняшняя закупка её не наполнит (склад забит утренней закупкой, nudge.ts dreamStockable):
+ * бабушка на новоселье кладёт немного товара прямо на новую полку, чтобы мечта не стояла пустой весь день.
+ * Один раз: отметка gift в onb.dream.
+ */
+export function dreamGift(s: StoreState): StoreState {
+  const dream = s.onb?.dream;
+  if (!dream || dream.gift || !dreamEmpty(s)) return s;
+  const pid = sellableProducts(s).find((id) => PRODUCTS[id].category === dream.kind);
+  const index = s.shelves.findIndex((sh) => sh.kind === dream.kind && Object.values(sh.items).every((u) => !u?.length));
+  if (!pid || index < 0) return s;
+  const n = Math.min(DREAM_GIFT, shelfCapacity(s.shelves[index]));
+  const shelves = s.shelves.map((sh, i) => (i === index ? { ...sh, items: { ...sh.items, [pid]: Array.from({ length: n }, () => ({ age: 0 })) } } : sh));
+  return { ...s, shelves, onb: { ...s.onb!, dream: { ...dream, gift: n } } };
+}
+
+/** Бабушка сегодня положила товар в мечту (dreamGift). */
+export const dreamGifted = (s: StoreState): boolean => dreamToday(s) && Boolean(s.onb?.dream?.gift);
 
 /** Тёплая версия реплики о долге во втором утре (бабушкина семейная история, без давления). */
 export const WARM_LINES: Partial<Record<TextKey, TextKey>> = {

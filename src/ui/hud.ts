@@ -19,6 +19,7 @@ import { goalText } from './nudge';
 import { QuestChip, type QuestRow } from './today';
 import { FloorSwitch } from './floorSwitch';
 import { moneyLabel } from '../game/tester';
+import { storyChoice, type ShareMode } from '../platform/shareCard';
 
 /** Сколько штук на полках считается «мало» и сколько таких товаров показывать в панели. */
 const LOW_ON_SHELF = 3;
@@ -117,6 +118,7 @@ export class Hud {
   private readonly goal = el('button', 'ui-goal');
   private readonly goalLabel = el('b', 'ui-goal-text');
   private readonly goalFill = el('i', 'ui-goal-fill');
+  private readonly goalBar = el('i', 'ui-goal-bar');
   private readonly goalNext = el('div', 'ui-goal-next');
   private goalKey = '';
   private goalHow: TextKey | null = null;
@@ -150,9 +152,8 @@ export class Hud {
       this.showMute();
     });
     this.showMute();
-    const bar = el('i', 'ui-goal-bar');
-    bar.append(this.goalFill);
-    this.goal.append(this.goalLabel, bar);
+    this.goalBar.append(this.goalFill);
+    this.goal.append(this.goalLabel, this.goalBar);
     this.goal.hidden = true;
     this.goalNext.hidden = true;
     // Касание полоски — не касание улицы под ней (там хозяин пробивает покупки).
@@ -167,7 +168,7 @@ export class Hud {
 
   /** Цель на полоске; null — спрятать. Перерисовывается, только когда что-то поменялось. */
   setGoal(goal: Goal | null): void {
-    const key = goal ? `${goal.key}|${JSON.stringify(goal.params)}|${goal.progress.toFixed(3)}|${goal.next}` : '';
+    const key = goal ? `${goal.key}|${JSON.stringify(goal.params)}|${goal.progress.toFixed(3)}|${goal.next}|${goal.call ? 1 : 0}` : '';
     if (key === this.goalKey) return;
     this.goalKey = key;
     this.goal.hidden = !goal;
@@ -180,6 +181,8 @@ export class Hud {
     this.goalHow = goal.next;
     this.goalLabel.textContent = `${goal.icon} ${goalText(goal)}`;
     this.goalFill.style.width = `${Math.round(goal.progress * 100)}%`;
+    // Цель по карману (мечта: «купи утром») - вместо полной полоски место под призыв.
+    this.goalBar.hidden = Boolean(goal.call);
     pixelize(this.goal);
   }
 
@@ -366,7 +369,8 @@ export class Hud {
     losses: LossAdvice[],
     reviews: Review[],
     onNext: () => void,
-    onShare?: (button: HTMLButtonElement) => void,
+    /** «Поделиться» (другу) и «В историю» - platform/shareCard.ts. */
+    onShare?: (button: HTMLButtonElement, mode: ShareMode) => void,
     /** «Приходи завтра»: Соня что-то хотела сказать (game/drama.ts) — строка с её портретом. */
     teaser?: string,
     /**
@@ -516,10 +520,17 @@ export class Hud {
       row.append(face, el('span', '', teaser));
       card.append(row);
     }
-    // Карточка итогов для сторис или чата (platform/shareCard.ts).
+    // Карточка итогов (platform/shareCard.ts): «Поделиться» - другу, окном Telegram с кнопкой «Играть»;
+    // рядом «В историю», если этот Telegram умеет и то и другое.
     if (onShare) {
-      const share: HTMLButtonElement = button(t('share.button'), () => onShare(share), 'ui-btn secondary');
-      card.append(share);
+      const row = el('div', 'ui-share-row');
+      const share: HTMLButtonElement = button(t('share.button'), () => onShare(share, 'friend'), 'ui-btn secondary');
+      row.append(share);
+      if (storyChoice()) {
+        const story: HTMLButtonElement = button(t('share.toStory'), () => onShare(story, 'story'), 'ui-btn secondary');
+        row.append(story);
+      }
+      card.append(row);
     }
     // Выручка за последние 7 дней: сегодня — жёлтым.
     const week = history.slice(-7);

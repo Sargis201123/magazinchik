@@ -9,7 +9,7 @@ import { lifetimeRevenue } from '../game/legacy';
 import { shopSnapshot } from '../game/friendShop';
 import { homeShop } from '../game/zarechye';
 import { comebackHooks } from '../game/comeback';
-import { telegramInitData } from './telegram';
+import { onAppActive, telegramInitData } from './telegram';
 import { tzOffset } from './live';
 import { post } from './social';
 
@@ -116,15 +116,47 @@ export function writeAnswer(day: number, granted: boolean): void {
   flushSoon();
 }
 
-// Свернули Telegram — недоотправленное уходит сразу: запрос с keepalive доживёт, даже если игру закроют.
+/** Сервер пишет события не чаще раза в столько мс (api/_lib/stats.ts MIN_REPORT_GAP). */
+const SERVER_GAP = 3000;
+/** Что дописать в очередь перед отправкой при сворачивании (сцена: onb_hide новичка). */
+let hideHook: (() => void) | null = null;
+
+export function setHideHook(fn: (() => void) | null): void {
+  hideHook = fn;
+}
+
+/**
+ * Игру свернули или закрывают: сначала событие о скрытии (hideHook), потом вся очередь - запросом с keepalive,
+ * он доживёт, даже если игру закроют. Отправляли только что (сервер ещё не примет) - через остаток паузы:
+ * пока Telegram свёрнут, таймер обычно успевает.
+ */
+function flushHidden(): void {
+  hideHook?.();
+  if (!load().length) return;
+  const state = source?.();
+  if (!state) return;
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  const wait = lastSent + SERVER_GAP - Date.now();
+  if (wait <= 0) {
+    void reportProgress(state, true);
+    return;
+  }
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    const now = source?.();
+    if (now && load().length) void reportProgress(now, true);
+  }, wait + 100);
+}
+
+// Свернули Telegram (или закрыли вкладку) - недоотправленное уходит сразу. Свернуть мини-приложение в Telegram можно
+// и без смены видимости страницы - тогда сигнал - событие Telegram deactivated (Bot API 8.0).
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden' || !load().length) return;
-    const state = source?.();
-    if (!state || Date.now() - lastSent < 3000) return;
-    if (flushTimer) clearTimeout(flushTimer);
-    flushTimer = null;
-    void reportProgress(state, true);
+    if (document.visibilityState === 'hidden') flushHidden();
+  });
+  onAppActive((active) => {
+    if (!active) flushHidden();
   });
 }
 

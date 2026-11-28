@@ -40,14 +40,17 @@ const css = `
 .ui-stock-bar > span { white-space: nowrap; }
 .ui-stock-bar .ui-stock-sep { width: 1px; align-self: stretch; margin: 3px 0; background: rgba(255, 255, 255, .16); }
 .ui-stock .ui-stock-low { color: #fee761; }
-/* Цель с полоской — своей строкой под складом; только она ловит касания (остальная строка — сквозная). */
-.ui-goal-wrap { flex-basis: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.ui-goal { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(100%, 340px); box-sizing: border-box;
+/* Цель с полоской — своей строкой под складом; только она ловит касания (остальная строка — сквозная).
+   min-width: 0 - иначе длинная цель (реванш с «Гигантом», улучшение района, «Гипермаркет» с ценой) растягивает
+   строку шире экрана, и фишка заданий уезжает за край. Длинная цель переносится на вторую строку: обрезать
+   многоточием нельзя - пропали бы цифры цены или рейтинг битвы. */
+.ui-goal-wrap { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.ui-goal { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(100%, 340px); min-width: 0; box-sizing: border-box;
   background: rgba(24, 20, 37, .78); border: 1.5px solid rgba(254, 231, 97, .55); border-radius: 8px; padding: 2px 8px; margin: 0;
   font: 600 12.5px/1.35 ${UI_FONT}; color: #fff; text-shadow: 0 1px 0 #000; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ui-goal[hidden], .ui-goal-next[hidden] { display: none; }
 .ui-goal:active { transform: translateY(1px); }
-.ui-goal-text { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ui-goal-text { font-weight: 600; min-width: 0; white-space: normal; }
 .ui-goal-bar { flex: 0 0 52px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .18); overflow: hidden; box-shadow: 0 0 0 1px #000; }
 .ui-goal-fill { display: block; height: 100%; background: #63c74d; transition: width .5s ease-out; }
 .ui-goal-next { max-width: min(100%, 340px); box-sizing: border-box; background: #fee761; color: #2b2233; text-shadow: none; border: 2px solid #2b2233;
@@ -179,6 +182,10 @@ const css = `
 .ui-curtain-label { font: 800 30px ${UI_FONT}; color: #fee761; background: #2b2233; padding: 10px 22px;
   border: 3px solid #181425; border-radius: 8px; box-shadow: 0 4px 0 #181425; letter-spacing: 1px; }
 .ui-btn.secondary { background: #f2c14e; }
+/* «Поделиться» и «В историю» в итогах дня: первая растягивается, вторая - по своей надписи. */
+.ui-share-row { display: flex; gap: 8px; }
+.ui-share-row > .ui-btn { flex: 1 1 auto; min-width: 0; }
+.ui-share-row > .ui-btn + .ui-btn { flex: none; width: auto; white-space: nowrap; }
 .ui-btn.danger { background: #e43b44; color: #fff; }
 .ui-closed { text-align: center; }
 .ui-closed h2 { justify-content: center; }

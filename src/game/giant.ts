@@ -6,8 +6,14 @@
 // Цель битвы — выручка за 14 дней и рейтинг не ниже 4. Победа: «Гигант» закрывается, награда
 // и слава района (+5% гостей навсегда). Поражение: он остаётся и забирает часть гостей, а через
 // месяц — реванш.
+//
+// 28.11 (решение автора): стройка начинается в первую ночь свободной игры, сразу после финала - забор на
+// пустыре видно с первого дня, и цель дня ведёт к «Гиганту». Раньше стройка ждала 60-го дня, и между
+// финалом и битвой цели не было: все 4 посторонних игрока ушли как раз тогда. День битвы прежний: прошло
+// 10 дней стройки и наступил 70-й день. Битву раньше не двигали: обычный игрок тогда проигрывал её у 5 из
+// 8 прогонов вместо 2 из 8 (магазин ещё не окреп).
 
-import type { StoreState } from './economy';
+import { usualRevenue, type StoreState } from './economy';
 import { activeAd } from './ads';
 import { hasUpgrade } from './upgrades';
 import { CHAPTERS } from './story';
@@ -23,11 +29,13 @@ export interface GiantState {
   target: number;
   /** Какую фазу игрок уже видел в новостях. */
   seen?: GiantPhase;
+  /** Сколько заплатили за победу (giantReward в ночь победы) - новость показывает ровно эту сумму. */
+  reward?: number;
 }
 
-/** Стройка начинается с этого дня (если сюжет пройден). */
-export const GIANT_FROM_DAY = 60;
 export const GIANT_BUILD_DAYS = 10;
+/** Битва - не раньше этого дня: стройка с финала сюжета идёт, пока не прошло GIANT_BUILD_DAYS и не наступил этот день. */
+export const GIANT_BATTLE_DAY = 70;
 export const GIANT_BATTLE_DAYS = 14;
 export const GIANT_REMATCH_DAYS = 30;
 /** Сколько гостей «Гигант» уводит в битву и после поражения. */
@@ -74,13 +82,49 @@ export const giantGuests = (state: StoreState): number => (giantOf(state)?.phase
 
 /** Цель битвы: обычная выручка последней недели × 14 дней × доля; не меньше 3000. */
 export function giantTarget(state: StoreState): number {
-  const week = (state.history ?? []).slice(-7);
-  const avg = week.length ? week.reduce((a, b) => a + b, 0) / week.length : 0;
-  return Math.max(3000, Math.round((avg * GIANT_BATTLE_DAYS * GIANT_TARGET_SHARE) / 100) * 100);
+  return Math.max(3000, Math.round((usualRevenue(state) * GIANT_BATTLE_DAYS * GIANT_TARGET_SHARE) / 100) * 100);
 }
 
-/** Награда за победу. */
-export const giantReward = (state: StoreState): number => 3000 + 2000 * state.level;
+/** Награда за победу - столько дней обычной выручки (28.11, под «Трафик v2»). */
+export const GIANT_REWARD_DAYS = 2;
+/** Награда за победу: около двух дней обычной выручки, но не меньше прежней (3000 + 2000 × помещение). */
+export const giantReward = (state: StoreState): number => Math.max(3000 + 2000 * state.level, Math.round((usualRevenue(state) * GIANT_REWARD_DAYS) / 100) * 100);
+
+/** День, когда «Гигант» откроется: стройка идёт (или сюжет пройден и начнётся этой ночью); null - не строится. */
+export function giantOpensOn(state: StoreState): number | null {
+  const giant = giantOf(state);
+  if (giant) return giant.phase === 'build' ? Math.max(giant.since + GIANT_BUILD_DAYS, GIANT_BATTLE_DAY) : null;
+  return freePlay(state) ? Math.max(state.day + 1 + GIANT_BUILD_DAYS, GIANT_BATTLE_DAY) : null;
+}
+
+/**
+ * Где сейчас история с «Гигантом» - для цели дня, «Развития» и карточки «Сегодня»:
+ * story - сюжет ещё идёт; build - стройка (left дней до открытия из total); battle - битва (day из GIANT_BATTLE_DAYS);
+ * lost - реванш через left дней; won - побеждён.
+ */
+export type GiantStage =
+  | { phase: 'story' }
+  | { phase: 'build'; left: number; total: number }
+  | { phase: 'battle'; day: number; revenue: number; target: number }
+  | { phase: 'lost'; left: number }
+  | { phase: 'won' };
+
+export function giantStage(state: StoreState): GiantStage {
+  const giant = giantOf(state);
+  const opens = giantOpensOn(state);
+  if (opens !== null) {
+    const start = giant?.since ?? state.day;
+    return { phase: 'build', left: Math.max(1, opens - state.day), total: Math.max(1, opens - start) };
+  }
+  if (!giant) return { phase: 'story' };
+  if (giant.phase === 'battle') return { phase: 'battle', day: state.day - giant.since + 1, revenue: giant.revenue, target: giant.target };
+  if (giant.phase === 'lost') return { phase: 'lost', left: Math.max(1, GIANT_REMATCH_DAYS - (state.day - giant.since)) };
+  return { phase: 'won' };
+}
+
+/** Событие giant_phase (docs/ONBOARDING.md): 1 стройка, 2 битва началась, 3 победа, 4 поражение; 5 - филиал куплен. */
+export const GIANT_PHASE_CODE: Record<GiantPhase, number> = { build: 1, battle: 2, won: 3, lost: 4 };
+export const GIANT_BRANCH_CODE = 5;
 
 /**
  * Ночью: стройка начинается, битва открывается, выручка копится, итог подводится, реванш.
@@ -90,18 +134,20 @@ export function giantNight(state: StoreState, revenue: number): StoreState {
   const giant = giantOf(state);
   const day = state.day;
   if (!giant) {
-    if (!freePlay(state) || day < GIANT_FROM_DAY) return state;
+    // Первая ночь свободной игры: на пустыре за дорогой ставят забор.
+    if (!freePlay(state)) return state;
     return { ...state, giant: { phase: 'build', since: day, revenue: 0, target: 0 } };
   }
-  if (giant.phase === 'build' && day - giant.since >= GIANT_BUILD_DAYS) {
+  if (giant.phase === 'build' && day >= giantOpensOn(state)!) {
     return { ...state, giant: { ...giant, phase: 'battle', since: day, revenue: 0, target: giantTarget(state) } };
   }
   if (giant.phase === 'battle') {
     const total = giant.revenue + (day - 1 >= giant.since ? revenue : 0);
     if (day - giant.since < GIANT_BATTLE_DAYS) return { ...state, giant: { ...giant, revenue: total } };
     const won = total >= giant.target && state.rating >= GIANT_RATING;
-    const s: StoreState = { ...state, giant: { ...giant, phase: won ? 'won' : 'lost', since: day, revenue: total } };
-    return won ? { ...s, money: s.money + giantReward(s), rating: Math.min(5, s.rating + 0.5) } : s;
+    if (!won) return { ...state, giant: { ...giant, phase: 'lost', since: day, revenue: total } };
+    const reward = giantReward(state);
+    return { ...state, money: state.money + reward, rating: Math.min(5, state.rating + 0.5), giant: { ...giant, phase: 'won', since: day, revenue: total, reward } };
   }
   if (giant.phase === 'lost' && day - giant.since >= GIANT_REMATCH_DAYS) {
     return { ...state, giant: { ...giant, phase: 'battle', since: day, revenue: 0, target: giantTarget(state) } };

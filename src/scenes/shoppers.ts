@@ -963,7 +963,10 @@ export async function visitToilet(scene: StoreScene, c: Customer): Promise<void>
   building.refreshToilet(scene);
 }
 
-/** Касание кассы (или улицы внизу): хозяин пробивает того, кто ждёт у его кассы, или возвращается с дела. */
+/**
+ * Касание кассы (или улицы внизу): хозяин пробивает того, кто ждёт у его кассы. Занят делом - доделает
+ * (коробку - на полку) и пробьёт сам (staff.queueServe).
+ */
 export async function serveNext(scene: StoreScene, from = 0): Promise<void> {
   // Касание чужой кассы, за которой сейчас пробивает кассир, торопит его — как сменщика за своей.
   if (from > 0 && hurryRegister(scene, from)) return;
@@ -975,11 +978,12 @@ export async function serveNext(scene: StoreScene, from = 0): Promise<void> {
   if (scene.ownerScanning()) return;
   const r = scene.ownerRegister();
   if (scene.sellerBusy) {
-    if (r) staff.recallSeller(scene);
+    if (r) staff.queueServe(scene);
     return;
   }
   const c = r?.customer;
   if (!r || !c || c.serving || !scene.atSpot(r)) return;
+  scene.serveQueued = false;
   haptic.tap();
   // Хозяин не у кассы (его отвели в сторону — ограбление, перестройка) — сначала к ней.
   if (Phaser.Math.Distance.Between(scene.seller.x, scene.seller.y, r.clerk.x, r.clerk.y) > 2) {

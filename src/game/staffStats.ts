@@ -29,6 +29,7 @@ export const DEED_OF: Record<StaffRole, DeedKind> = {
   cashier5: 'served',
   cleaner: 'cleaned',
   loader: 'stocked',
+  loader2: 'stocked',
   guard: 'caught',
   manager: 'managed',
   baker: 'baked',

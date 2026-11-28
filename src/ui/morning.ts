@@ -1,4 +1,4 @@
-import { quietDays, warmKey } from '../game/firstday';
+import { buyShelfDream, dreamEmpty, dreamGift, dreamGifted, dreamToday, quietDays, warmKey } from '../game/firstday';
 import { momentCount } from '../game/moments';
 import { getLang, memberName, t } from '../i18n';
 import { pluralForm } from '../i18n/plural';
@@ -6,7 +6,6 @@ import type { TextKey } from '../i18n/ru';
 import {
   buyChance,
   priceAppeal,
-  buyShelf,
   buyStock,
   canPlace,
   daysUntilSeason,
@@ -68,6 +67,7 @@ import {
   TRAITS,
   type StaffMember,
   type BadBatchChoice,
+  type Category,
   type ProductId,
   type StoreState,
   shelfKindOpen,
@@ -141,7 +141,7 @@ import { WEATHER_EFFECTS, weatherDemand, weatherFor } from '../game/weather';
 import { BIG_DAYS, bigDayFor, bigDayKnown, bigDayProgress } from '../game/bigday';
 import {
   GIANT_BATTLE_DAYS,
-  GIANT_BUILD_DAYS,
+  GIANT_BRANCH_CODE,
   GIANT_FAME,
   GIANT_RATING,
   GIANT_REMATCH_DAYS,
@@ -150,6 +150,7 @@ import {
   giantOf,
   giantPull,
   giantReward,
+  giantStage,
   seeGiantNews,
   type GiantPhase,
 } from '../game/giant';
@@ -250,10 +251,11 @@ import {
   upgradeKennel,
   wearDogOutfit,
 } from '../game/watch';
-import { claimFriends, INVITE_REWARD, inviteFriends, socialInfo, WELCOME_GIFT } from '../platform/social';
+import { claimFriends, inviteFriends, socialInfo, WELCOME_GIFT } from '../platform/social';
+import { INVITE_FROM, INVITE_MAX, INVITE_MIN, inviteReward } from '../game/invite';
 import { flushSoon, track } from '../platform/analytics';
-import { MORNING_TABS, openAllTabs, openTabs, seeTab, tabNew, tabOpen, unlockTab } from '../game/onboarding';
-import { newTag, tabHint } from './onboarding';
+import { dreamShelf, MORNING_TABS, openAllTabs, openTabs, seeTab, tabNew, tabOpen, unlockTab } from '../game/onboarding';
+import { dreamStamp, newTag, tabHint } from './onboarding';
 import { seeWeek, tutAt, tutIndex, tutNext, tutPass, tutReplay, tutSkip, tutStep, tutTell, weekNote, type TutStep, type WeekNote } from '../game/tutorial';
 import type { Coach, Spot } from './coach';
 import { showLeaderboard } from './leaderboard';
@@ -287,7 +289,7 @@ import { greyCaughtBox, greyLines, greyOfferBox } from './grey';
 import { greyCaught, greyOffer } from '../game/grey';
 import { lineOfProduct } from '../game/lines';
 import { BRANCH_PRICE, BRANCH_TRACK_IDS, BRANCH_TRACKS, branchGain, branchInOldShop, branchLock, branchOf, branchShare, branchSignName, branchTier, branchUsual, branchWeek, buyBranch, hyperLock, nextBranchTier, upgradeBranch } from '../game/branch';
-import { morningNudge, NUDGE_IDLE_MS, NUDGE_LAST_DAY, type MorningNudge } from '../game/nudge';
+import { dreamLead, dreamStockable, morningNudge, NUDGE_IDLE_MS, NUDGE_LAST_DAY, type MorningNudge } from '../game/nudge';
 import { tryNudge } from './nudge';
 import { audioBox } from './audio';
 import { answerLife, LIFE_GIFT, lifeNews } from '../game/life';
@@ -1159,8 +1161,10 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
    * Кнопки нет (закупать нечего, вкладка уже открыта) — шаг засчитан, утро рисуется дальше.
    */
   /** Шаг обучения «Загляни в „Зал“» — последний: бабушка прощается одной строчкой. */
-  const hallSeen = () => {
-    if (tutStep(getState()) !== 'hall') return;
+  const hallSeen = (force = false) => {
+    // Бабушка ведёт к мечте (game/firstday.ts dreamLead) - шаг «Зал» ждёт, пока мечта не встанет с товаром
+    // (force - её кнопки на экране нет: шаг кончается как обычно).
+    if (tutStep(getState()) !== 'hall' || (!force && dreamLead(getState()))) return;
     const at = tutIndex(getState());
     const next = tutNext(getState());
     setState(next);
@@ -1168,7 +1172,8 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
     track('tut_done', next.day, at);
     flushSoon();
     coach?.skipButton(false);
-    coach?.note(t('tut.done'), 4500);
+    // Мечта сбылась сегодня - прощание о ней.
+    coach?.note(t(dreamToday(next) ? 'tut.dreamBye' : 'tut.done'), 4500);
   };
 
   const showLesson = (state: StoreState, lesson: TutStep, tabs: HTMLElement, body: HTMLElement, openButton: HTMLElement) => {
@@ -1176,17 +1181,32 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
     const tabButton = (id: Tab) => tabs.querySelector<HTMLElement>(`[data-tab="${id}"]`);
     let target: HTMLElement | null = null;
     let key: TextKey = 'tut.open';
-    if (lesson === 'reorder') {
+    // Мечта (game/firstday.ts dreamLead): после закупки на неё хватает - во «Зал» и к кнопке полки; поставили -
+    // положить в неё товар («Закупить нужное»). Кнопки нет (закупать нечего) - дальше как обычно.
+    const dream = lesson === 'open' || lesson === 'hall' ? dreamLead(state) : null;
+    if (dream === 'buy') {
+      target = tab === 'hall' ? body.querySelector<HTMLElement>(`[data-shelf="${dreamShelf(state)}"]`) : tabButton('hall');
+      key = tab === 'hall' ? 'tut.dream' : 'tut.dreamTab';
+    } else if (dream === 'stock') {
+      target = tab === 'buy' ? body.querySelector<HTMLElement>('.ui-restock .ui-btn') : tabButton('buy');
+      key = tab === 'buy' ? 'tut.reorder' : 'tut.dreamStock';
+    }
+    if (!target && lesson === 'reorder') {
       target = tab === 'buy' ? body.querySelector<HTMLElement>('.ui-restock .ui-btn') : tabButton('buy');
       key = tab === 'buy' ? 'tut.reorder' : 'tut.buyTab';
-    } else if (lesson === 'open') target = openButton;
+    } else if (!target && lesson === 'open') {
+      target = openButton;
+      // Мечта сбылась сегодня - бабушка радуется ей, а не просто «открывай»; пустая (закупка сегодня не наполнит:
+      // склад забит утренней закупкой) - товар в неё «завтрашней закупкой».
+      key = dreamEmpty(state) ? 'tut.dreamLater' : dreamGifted(state) ? 'tut.dreamGift' : dreamToday(state) ? 'tut.dreamOpen' : 'tut.open';
+    }
     // «Зал» мог открыться ещё вчера (накопил на мечту, onboarding.ts) — тогда звать в него заново незачем.
-    else if (tab !== 'hall' && tabNew(state, 'hall')) {
+    else if (!target && tab !== 'hall' && tabNew(state, 'hall')) {
       target = tabButton('hall');
       key = 'tut.hall';
     }
     if (!target) {
-      if (lesson === 'hall') hallSeen();
+      if (lesson === 'hall') hallSeen(true);
       else setState(tutPass(state, lesson));
       render();
       return;
@@ -1200,9 +1220,11 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
     const node = target;
     const id = `${lesson}:${key}`;
     // Новый шаг, а кнопка ниже края списка — прокрутить к ней (один раз: покупки список не дёргают).
+    // Кнопка мечты - в середину: у нижнего края её закрыла бы «Открыть магазин».
     if (scrolledLesson !== id) {
       scrolledLesson = id;
-      requestAnimationFrame(() => node.isConnected && node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      const block = key === 'tut.dream' ? 'center' : 'nearest';
+      requestAnimationFrame(() => node.isConnected && node.scrollIntoView({ block, behavior: 'smooth' }));
     }
     coach.onSkip = () => {
       track('tut_skip', getState().day, tutIndex(getState()));
@@ -1674,7 +1696,7 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       else
         box.append(
           el('div', 'ui-muted', t('goods.noIcebox')),
-          button(t('shelves.buy', { name: t('shelf.icebox'), cost: price }), () => update(buyShelf(getState(), 'icebox'), 'success'), 'ui-btn secondary', price > state.money),
+          button(t('shelves.buy', { name: t('shelf.icebox'), cost: price }), () => buyShelfNow('icebox'), 'ui-btn secondary', price > state.money),
         );
     }
     return box;
@@ -1713,6 +1735,27 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
         button(t('shelves.upgrade', { cap: SHELF_LEVELS[shelf.level + 1].capacity, cost }), () => update(upgradeShelf(getState(), i), 'success'), 'ui-btn secondary', cost > state.money),
       );
     return box;
+  };
+
+  /**
+   * Купить полку. Полка-мечта новичка (game/firstday.ts buyShelfDream) - праздник: печать «Мечта сбылась!»,
+   * фанфары и конфетти, событие onb_dream (день покупки), а следующая реплика бабушки - о ней.
+   */
+  const buyShelfNow = (kind: Category) => {
+    const before = getState();
+    const bought = buyShelfDream(before, kind);
+    if (!bought) return;
+    if (bought.dream) {
+      track('onb_dream', before.day, before.day);
+      flushSoon();
+      dreamStamp(t(SHELF_KINDS[kind].nameKey));
+    }
+    // Сегодняшняя закупка мечту не наполнит (склад забит) - бабушка кладёт в неё немного товара на новоселье.
+    update(bought.dream && !dreamStockable(bought.state) ? dreamGift(bought.state) : bought.state, 'success');
+    // Обучения нет (пропущено, кончилось) - бабушка всё равно радуется, одной строчкой: положить в неё товар
+    // (закупка сегодня наполнит), «завтрашней закупкой» (склад забит) или просто «красота».
+    const now = getState();
+    if (bought.dream && !tutAt(now, 'morning')) coach?.note(t(dreamStockable(now) ? 'tut.dreamStock' : dreamEmpty(now) ? 'tut.dreamLater' : dreamGifted(now) ? 'tut.dreamGift' : 'tut.dreamOpen'), 4500);
   };
 
   /** «Зал»: склад одной карточкой, полки — сеткой (нажать — подробности), покупка новых полок. */
@@ -1792,14 +1835,10 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
             out.push(el('div', 'ui-muted', `🔒 ${t(nameKey)} — ${t('shelf.lockedLevel', { name: t(STORE_LEVELS[minLevel].nameKey) })}`));
           continue;
         }
-        out.push(
-          button(
-            t('shelves.buy', { name: t(nameKey), cost: price }),
-            () => update(buyShelf(getState(), kind), 'success'),
-            'ui-btn secondary',
-            price > state.money,
-          ),
-        );
+        const buy = button(t('shelves.buy', { name: t(nameKey), cost: price }), () => buyShelfNow(kind), 'ui-btn secondary', price > state.money);
+        // По этой метке бабушка находит кнопку мечты (showLesson).
+        buy.dataset.shelf = kind;
+        out.push(buy);
       }
     }
     return out;
@@ -2966,11 +3005,14 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
   /** Новости про «Гигант»: стройка, открытие, победа или поражение — ведущая и картинка «в эфире». */
   const giantNewsBox = (state: StoreState, phase: GiantPhase) => {
     const giant = giantOf(state)!;
+    const stage = giantStage(state);
     const params = {
-      n: phase === 'build' ? GIANT_BUILD_DAYS : phase === 'lost' ? GIANT_REMATCH_DAYS : GIANT_BATTLE_DAYS,
+      // 28.11: стройка - с финала сюжета, а открытие не раньше 70-го дня: до него бывает и больше десяти дней.
+      n: stage.phase === 'build' || stage.phase === 'lost' ? stage.left : phase === 'lost' ? GIANT_REMATCH_DAYS : GIANT_BATTLE_DAYS,
       target: giant.target,
       revenue: giant.revenue,
-      reward: giantReward(state),
+      // Ровно столько, сколько заплатили в ночь победы (награда считается от выручки - к утру могла бы сдвинуться).
+      reward: giant.reward ?? giantReward(state),
       r: GIANT_RATING,
       fame: Math.round((GIANT_FAME - 1) * 100),
     };
@@ -3231,22 +3273,20 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
   /** «Гигант» за дорогой: сколько до открытия, как идёт битва, что помогает удержать покупателей. */
   const giantBox = (state: StoreState): HTMLElement[] => {
     const giant = giantOf(state);
-    if (!giant || giant.phase === 'won') return [];
+    const stage = giantStage(state);
+    if (!giant || stage.phase === 'won' || stage.phase === 'story') return [];
     const box = el('div', 'ui-box');
-    if (giant.phase === 'build') {
-      const left = GIANT_BUILD_DAYS - (state.day - giant.since);
-      box.append(el('b', '', t('giant.box.build', { n: left })), el('div', 'ui-muted', t('giant.box.prepare')));
+    if (stage.phase === 'build') {
+      box.append(el('b', '', t('giant.box.build', { n: stage.left })), el('div', 'ui-muted', t('giant.box.prepare')));
       return [box];
     }
-    if (giant.phase === 'lost') {
-      const left = GIANT_REMATCH_DAYS - (state.day - giant.since);
-      box.append(el('b', '', t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: left })), el('div', 'ui-muted', t('giant.box.prepare')));
+    if (stage.phase === 'lost') {
+      box.append(el('b', '', t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: stage.left })), el('div', 'ui-muted', t('giant.box.prepare')));
       return [box];
     }
-    const dayN = state.day - giant.since + 1;
     box.append(
-      el('b', '', t('giant.box.battle', { n: dayN, of: GIANT_BATTLE_DAYS })),
-      el('div', '', t('giant.box.revenue', { n: giant.revenue, target: giant.target })),
+      el('b', '', t('giant.box.battle', { n: stage.day, of: GIANT_BATTLE_DAYS })),
+      el('div', '', t('giant.box.revenue', { n: stage.revenue, target: stage.target })),
       el('div', '', t('giant.box.rating', { r: state.rating.toFixed(1), need: GIANT_RATING })),
       el('div', 'ui-muted', t('giant.box.pull', { p: Math.round(giantPull(state) * 100) })),
     );
@@ -3584,15 +3624,21 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
    */
   const inviteLines = (): HTMLElement[] => {
     const info = socialInfo();
-    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: INVITE_REWARD, g: WELCOME_GIFT }))];
+    // Награда за друга - выручка вчерашнего дня в пределах (game/invite.ts), не всегда 500.
+    const reward = inviteReward(getState());
+    // Пределы - в тексте: на потолке «выручка вчерашнего дня» больше награды, иначе сумма выглядит ошибкой.
+    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: reward, g: WELCOME_GIFT, min: INVITE_MIN, max: INVITE_MAX }))];
     if (info?.friends) out.push(el('div', 'ui-muted', t('social.count', { n: info.friends })));
-    out.push(button(`📨 ${t('friends.invite')}`, () => void inviteFriends(t('social.share')), 'ui-btn secondary'));
+    out.push(button(`📨 ${t('friends.invite')}`, () => {
+      track('invite_tap', getState().day, INVITE_FROM.profile);
+      void inviteFriends(t('social.share'));
+    }, 'ui-btn secondary'));
     if (info?.unclaimed) {
-      const claim = button(t('social.claim', { n: info.unclaimed, r: INVITE_REWARD, sum: info.unclaimed * INVITE_REWARD }), () => {
+      const claim = button(t('social.claim', { n: info.unclaimed, r: reward, sum: info.unclaimed * reward }), () => {
         claim.disabled = true;
         void claimFriends().then((n) => {
           const now = getState();
-          update(n ? { ...now, money: now.money + n * INVITE_REWARD } : now, n ? 'success' : 'tap');
+          update(n ? { ...now, money: now.money + n * inviteReward(now) } : now, n ? 'success' : 'tap');
         });
       }, 'ui-btn');
       out.push(claim);
@@ -3892,7 +3938,7 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
     // Молочка уже продаётся, а ларя нет — подсказка поставить ларь с мороженым.
     if (state.level >= 1 && state.shelves.some((s) => s.kind === 'dairy') && !state.shelves.some((s) => s.kind === 'icebox')) {
       const price = SHELF_KINDS.icebox.price;
-      row(t('goods.soon'), button(t('shelves.buy', { name: '🍦', cost: price }), () => update(buyShelf(getState(), 'icebox'), 'success'), 'ui-chip', state.money < price));
+      row(t('goods.soon'), button(t('shelves.buy', { name: '🍦', cost: price }), () => buyShelfNow('icebox'), 'ui-chip', state.money < price));
     }
     if (box.children.length === 1) box.append(el('div', 'ui-muted', t('todo.done')));
     // Воскресные блины с Соней (развилка истории, drama.ts): каждое воскресенье — строчкой в делах дня.
@@ -4254,6 +4300,8 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       // Сменщик, нанятый ещё в ларьке, работает — замок с подсказкой ему ни к чему.
       if (!roleOpen(state, role) && staffOf(state, role)) continue;
       if (!roleOpen(state, role)) {
+        // Второй грузчик: подсказка «с Универмага» - только когда первый уже нанят, иначе «второй» ни к чему.
+        if (role === 'loader2' && !staffOf(state, 'loader')) continue;
         const { minLevel = 0, needs, nameKey } = STAFF_ROLES[role];
         // Пекарь, бариста и повар — когда во флигеле открыты пекарня, кофейня и кухня.
         if (state.level < minLevel) locked.push(t('staffTab.lockedRole', { role: t(nameKey), name: t(STORE_LEVELS[minLevel].nameKey) }));
@@ -4457,6 +4505,7 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
             const bought = buyBranch(getState());
             if (!bought) return;
             track('branch', bought.day, BRANCH_PRICE);
+            track('giant_phase', bought.day, GIANT_BRANCH_CODE);
             toast('assets/ico_shop.png', t('branch.bought'), t('branch.boughtText', { name }));
             update(bought, 'success');
           },
@@ -4540,11 +4589,24 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       img.style.cssText = `display: block; width: 100%; max-width: 300px; margin: 6px auto; image-rendering: pixelated;${locked ? ' filter: grayscale(0.8) opacity(0.75);' : ''}`;
       return img;
     };
-    if (!next && hyper && state.giant) {
-      // Закрыт до филиала; до «Гиганта» о здании за дорогой молчим, как и в «Филиале».
-      // «Гигант» ещё не побеждён — сначала он (как и у «Филиала»), потом филиал, потом переезд.
-      const lock = state.giant.phase !== 'won' ? 'giant' : hyperLock(state);
-      grow.append(el('b', '', `🏬 ${t('hyper.title')}`), hyperArt(true), el('div', '', `🔒 ${t(lock === 'giant' ? 'hyper.lock.giant' : 'hyper.lock.branch')}`));
+    if (!next && hyper && !inZar(state)) {
+      // Закрыт до филиала. 28.11 (решение автора): «Гиганта» раскрываем раньше - вместо «самый большой магазин…
+      // пока что» серая карточка с замком и этапом: стройка через N дн., битва, реванш; после победы - филиал.
+      const stage = giantStage(state);
+      grow.append(el('b', '', `🏬 ${t('hyper.title')}`), hyperArt(true));
+      if (stage.phase === 'won') {
+        grow.append(el('div', '', `🔒 ${t(hyperLock(state) === 'branch' ? 'hyper.lock.branch' : 'hyper.lock.giant')}`));
+      } else {
+        const now =
+          stage.phase === 'story'
+            ? t('hyper.stage.story')
+            : stage.phase === 'build'
+              ? t('giant.box.build', { n: stage.left })
+              : stage.phase === 'lost'
+                ? t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: stage.left })
+                : `${t('giant.box.battle', { n: stage.day, of: GIANT_BATTLE_DAYS })} · ${t('giant.box.revenue', { n: stage.revenue, target: stage.target })}`;
+        grow.append(el('div', '', `🔒 ${t('hyper.lock.first')}`), el('div', '', now), el('div', 'ui-muted', t('hyper.lock.giant')));
+      }
     } else if (!next) {
       grow.append(el('div', 'ui-muted', t(inZar(state) ? 'zar.max' : 'store.max')));
     } else {

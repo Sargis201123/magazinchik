@@ -9,13 +9,17 @@
 // приписка «Ещё ждут: …» к любому другому — напоминание всегда называет конкретное.
 //
 // Пишем только днём по местному времени игрока (QUIET; пояс присылает игра, неизвестен — Москва).
-// Три напоминания без ответа — больше не пишем, пока игрок сам не вернётся. Заблокировал бота —
-// не пишем никогда. Картинки — public/promo/remind_<герой>.png, адрес — от APP_URL (у cron нет запроса).
+// Три напоминания без ответа - больше не пишем, пока игрок сам не вернётся. Одно исключение (winback):
+// в первые дни новогодних открыток тем, кто молчит 14+ дней после трёх напоминаний, - одно письмо с
+// открыткой, и больше никогда (misses = 4). Заблокировал бота - не пишем никогда (misses = 99).
+// Каждое отправленное напоминание - событие remind_sent.<повод> (value - номер подряд: 1-3, письмо - 4),
+// вернувшийся - remind_back.<повод> (social.ts).
+// Картинки - public/promo/remind_<герой>.png, адрес - от APP_URL (у cron нет запроса).
 
 import { activeEvent, addDays, cardOf, dateAt, daysBetween, guestOn, type GuestId, type LiveEvent } from '../../src/game/live.js';
 import { liveEventsFor } from './live.js';
 import { ready } from './social.js';
-import { bot, type Env } from './telegram.js';
+import { bot, type D1, type Env } from './telegram.js';
 import { langOf, type Lang } from './lang.js';
 import { isWeekend } from './week.js';
 
@@ -24,6 +28,18 @@ const HOUR = 3600_000;
 export const IDLE_AFTER = 20 * HOUR;
 export const REMIND_EVERY = 22 * HOUR;
 export const MAX_MISSES = 3;
+/** Заблокировал бота или чата нет - не пишем никогда. */
+export const BLOCKED = 99;
+/**
+ * Письмо тем, кому бот перестал писать (winback): misses ровно MAX_MISSES, не заходил WINBACK_IDLE,
+ * сегодня у игрока один из первых WINBACK_DAYS дней новогодних открыток (запас на сбой cron).
+ * После письма misses = WINBACK_DONE - больше не пишем, пока сам не вернётся.
+ */
+export const WINBACK_IDLE = 14 * 24 * HOUR;
+export const WINBACK_DAYS = 3;
+export const WINBACK_DONE = MAX_MISSES + 1;
+/** С какого помещения (progress.level: 0 Ларёк … 3 Супермаркет, 4 Универмаг, 5 Гипермаркет) - строка про одежду, фургон и двор. */
+export const WINBACK_STORE_LEVEL = 3;
 /** Пишем только днём по местному времени игрока: с 10:00 до 21:00. */
 export const QUIET = { from: 10, to: 21 };
 /** Пояс игрока, если игра его ещё не присылала: Москва (UTC+3), как было до местного времени. */
@@ -39,7 +55,7 @@ export const daytime = (now: number, tz: number): boolean => {
   return m >= QUIET.from * 60 && m < QUIET.to * 60;
 };
 
-export type Reason = 'sonya' | 'helped' | 'guest' | 'card' | 'gift' | 'order' | 'letter' | 'chest' | 'spoil' | 'weekend' | 'cashier' | 'day';
+export type Reason = 'sonya' | 'helped' | 'guest' | 'card' | 'gift' | 'order' | 'letter' | 'chest' | 'spoil' | 'weekend' | 'cashier' | 'day' | 'winback';
 export type Face = 'sonya' | 'grandma' | 'valya' | 'anchor' | GuestId;
 
 /** Что известно об игроке для напоминания: поводы из игры (hooks) и что знает сервер. */
@@ -105,6 +121,8 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Снегурочка: «Открытка на {date} уже ждёт тебя в магазинчике. До Нового года — {left}!»',
     'card.newyear.eve': '🎆 Снегурочка: «Сегодня последний день года! Открытка уже ждёт тебя в магазинчике. С наступающим!»',
     'card.newyear.jan': '🎄 Снегурочка: «С Новым годом! Открытка на {date} ждёт тебя в магазинчике»',
+    // Письмо 1 декабря тем, кому бот перестал писать (winback): строка для тех, кто дорос до Супермаркета и выше.
+    'winback.store': '🏬 На «Универмаге» одежда, фургон и двор теперь работают сами.',
     'card.feb23': '🎖 Бабушка: «Внучек, с праздником! В магазине тебя ждёт открытка к 23 Февраля»',
     'card.march8': '🌷 Валентина: «С праздником весны! В магазинчике тебя ждёт открытка — и мимоза»',
     gift: '👵 Бабушка: «Внучек, гостинец уже собран — день {n} из 7! Загляни сегодня, а то серия начнётся сначала»',
@@ -134,6 +152,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Snow Maiden: "Your card for {date} is waiting in the shop. {left} to New Year!"',
     'card.newyear.eve': '🎆 Snow Maiden: "It\'s the last day of the year! Your card is waiting in the shop. Happy New Year!"',
     'card.newyear.jan': '🎄 Snow Maiden: "Happy New Year! Your card for {date} is waiting in the shop"',
+    'winback.store': '🏬 At the Department store, clothes, the van and the yard now run by themselves.',
     'card.feb23': '🎖 Grandma: "Dear, happy holiday! A February 23rd card is waiting for you in the shop"',
     'card.march8': '🌷 Valentina: "Happy spring holiday! A card is waiting for you in the shop — with mimosa"',
     gift: '👵 Grandma: "Dear, your gift is ready — day {n} of 7! Come today, or the streak starts over"',
@@ -163,6 +182,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Kar Kızı: “{date} kartın dükkânda seni bekliyor. Yılbaşına {left} kaldı!”',
     'card.newyear.eve': '🎆 Kar Kızı: “Bugün yılın son günü! Kartın dükkânda seni bekliyor. Yeni yılın şimdiden kutlu olsun!”',
     'card.newyear.jan': '🎄 Kar Kızı: “Mutlu yıllar! {date} kartın dükkânda seni bekliyor”',
+    'winback.store': '🏬 Büyük mağazada giyim, minibüs ve bahçe artık kendi kendine çalışıyor.',
     'card.feb23': '🎖 Nine: “Yavrum, bayramın kutlu olsun! Dükkânda seni 23 Şubat kartı bekliyor”',
     'card.march8': '🌷 Valentina: “Bahar bayramın kutlu olsun! Dükkânda seni bir kart bekliyor — bir de mimoza”',
     gift: '👵 Nine: “Yavrum, hediyen hazır — 7 günün {n}. günü! Bugün uğra, yoksa seri baştan başlar”',
@@ -192,6 +212,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 La Doncella de Nieve: “Tu tarjeta del {date} te espera en la tienda. ¡Faltan {left} para Año Nuevo!”',
     'card.newyear.eve': '🎆 La Doncella de Nieve: “¡Es el último día del año! Tu tarjeta te espera en la tienda. ¡Feliz Año Nuevo!”',
     'card.newyear.jan': '🎄 La Doncella de Nieve: “¡Feliz Año Nuevo! Tu tarjeta del {date} te espera en la tienda”',
+    'winback.store': '🏬 En el Gran almacén, la ropa, la furgoneta y el huerto ahora funcionan solos.',
     'card.feb23': '🎖 La abuela: “Cariño, ¡feliz día! En la tienda te espera una tarjeta por el 23 de febrero”',
     'card.march8': '🌷 Valentina: “¡Feliz fiesta de la primavera! En la tienda te espera una tarjeta… y mimosas”',
     gift: '👵 La abuela: “Cariño, tu regalo ya está listo: ¡día {n} de 7! Pásate hoy o la racha empieza de nuevo”',
@@ -222,6 +243,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Ақшақар: «Ашықхат ({date}) дүкенде сені күтіп тұр. Жаңа жылға дейін — {left}!»',
     'card.newyear.eve': '🎆 Ақшақар: «Бүгін жылдың соңғы күні! Ашықхат дүкенде сені күтіп тұр. Жаңа жылың құтты болсын!»',
     'card.newyear.jan': '🎄 Ақшақар: «Жаңа жылың құтты болсын! Ашықхат ({date}) дүкенде сені күтіп тұр»',
+    'winback.store': '🏬 «Әмбебап дүкенде» киім, фургон және аула енді өздігінен жұмыс істейді.',
     'card.feb23': '🎖 Әже: «Балам, мерекең құтты болсын! Дүкенде сені 23 ақпанға арналған ашықхат күтіп тұр»',
     'card.march8': '🌷 Валентина: «Көктем мерекесі құтты болсын! Дүкенде сені ашықхат күтіп тұр — мимозамен бірге»',
     gift: '👵 Әже: «Балам, сәлемдеме дайын — 7 күннің {n}-күні! Бүгін соқ, әйтпесе серия басынан басталады»',
@@ -251,6 +273,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Qorqiz: «{date} otkritkang doʻkonchada seni kutyapti. Yangi yilgacha — {left}!»',
     'card.newyear.eve': '🎆 Qorqiz: «Bugun yilning oxirgi kuni! Otkritkang doʻkonchada kutyapti. Yangi yiling muborak!»',
     'card.newyear.jan': '🎄 Qorqiz: «Yangi yil muborak! {date} otkritkang doʻkonchada seni kutyapti»',
+    'winback.store': '🏬 «Univermag»da kiyim, furgon va hovli endi oʻzi ishlaydi.',
     'card.feb23': '🎖 Buvi: «Nevaram, bayraming muborak! Doʻkonda seni 23-fevral otkritkasi kutyapti»',
     'card.march8': '🌷 Valentina: «Bahor bayrami muborak! Doʻkonchada seni otkritka kutyapti — mimoza bilan»',
     gift: '👵 Buvi: «Nevaram, sovgʻa tayyor — 7 kundan {n}-kun! Bugun kir, boʻlmasa seriya boshidan boshlanadi»',
@@ -280,6 +303,7 @@ export const TEXTS: Record<Lang, Record<string, string>> = {
     'card.newyear': '🎄 Snegurochka: “Seu cartão de {date} está esperando na lojinha. Faltam {left} para o Ano-Novo!”',
     'card.newyear.eve': '🎆 Snegurochka: “Hoje é o último dia do ano! Seu cartão está esperando na lojinha. Feliz Ano-Novo!”',
     'card.newyear.jan': '🎄 Snegurochka: “Feliz Ano-Novo! Seu cartão de {date} está esperando na lojinha”',
+    'winback.store': '🏬 Na Loja de departamentos, as roupas, a van e o quintal agora funcionam sozinhos.',
     'card.feb23': '🎖 Vovó: “Querido, feliz dia! Tem um cartão do 23 de Fevereiro esperando por você na loja”',
     'card.march8': '🌷 Valentina: “Feliz festa da primavera! Tem um cartão esperando por você na lojinha — e mimosas”',
     gift: '👵 Vovó: “Querido, seu mimo já está pronto — dia {n} de 7! Passe hoje, senão a sequência recomeça”',
@@ -461,6 +485,16 @@ function daysLeft(date: string, lang: Lang): string {
   return `${n} ${tail}`;
 }
 
+/** Праздничная открытка дня от лица героя; null - сегодня открыток нет. */
+function cardReminder(e: LiveEvent, date: string, lang: Lang): Reminder | null {
+  if (!cardOf(e, date)) return null;
+  const face: Face = e.theme === 'newyear' ? 'snegurochka' : e.theme === 'march8' ? 'valya' : 'grandma';
+  // Новогодняя открытка: в декабре - сколько осталось до праздника, 31-го - канун, в январе - поздравление.
+  const month = date.slice(5, 7);
+  const key = e.theme !== 'newyear' ? `card.${e.theme}` : date.slice(5) === '12-31' ? 'card.newyear.eve' : month === '12' ? 'card.newyear' : 'card.newyear.jan';
+  return { reason: 'card', face, text: fill(TEXTS[lang][key], { date: dayName(date, lang), left: month === '12' ? daysLeft(date, lang) : '' }) };
+}
+
 /**
  * Все поводы написать игроку — по важности: Соня, подмога друга, праздничный гость, открытка,
  * серия гостинцев, заказ соседа, письмо, сундучок выручки, порча, выходные, кассир; последний — просто «день N».
@@ -475,14 +509,8 @@ export function reasons(p: Player, now: number, events: LiveEvent[]): Reminder[]
   const e = activeEvent(events, date);
   const guest = guestOn(e, date);
   if (guest) out.push({ reason: 'guest', face: guest, text: t[`guest.${guest}`] });
-  const card = e ? cardOf(e, date) : null;
-  if (e && card) {
-    const face: Face = e.theme === 'newyear' ? 'snegurochka' : e.theme === 'march8' ? 'valya' : 'grandma';
-    // Новогодняя открытка: в декабре — сколько осталось до праздника, 31-го — канун, в январе — поздравление.
-    const month = date.slice(5, 7);
-    const key = e.theme !== 'newyear' ? `card.${e.theme}` : date.slice(5) === '12-31' ? 'card.newyear.eve' : month === '12' ? 'card.newyear' : 'card.newyear.jan';
-    out.push({ reason: 'card', face, text: fill(t[key], { date: dayName(date, lang), left: month === '12' ? daysLeft(date, lang) : '' }) });
-  }
+  const card = e ? cardReminder(e, date, lang) : null;
+  if (card) out.push(card);
   // Серия гостинцев продолжится, только если зайти сегодня: последний был вчера.
   if (p.gift && p.gift === addDays(date, -1) && p.streak >= 1 && p.streak < GIFT_DAYS) {
     out.push({ reason: 'gift', face: 'grandma', text: p.streak === GIFT_DAYS - 1 ? t['gift.big'] : fill(t.gift, { n: p.streak + 1 }) });
@@ -533,6 +561,11 @@ async function deliver(token: string, app: string, chat: number, r: Reminder, la
   await bot(token, 'sendMessage', { chat_id: chat, text: r.text, ...(reply_markup ? { reply_markup } : {}) });
 }
 
+/** Событие для сводки: отправлено напоминание (повод в имени, value - номер подряд; письмо winback - 4). */
+async function logSent(db: D1, id: number, now: number, reason: Reason, day: number, n: number): Promise<void> {
+  await db.prepare('INSERT INTO events (id, at, kind, day, value) VALUES (?, ?, ?, ?, ?)').bind(id, now, `remind_sent.${reason}`, day, n).run();
+}
+
 /** Раз в час (cron): кто давно не заходил и у кого сейчас день — бот пишет одно напоминание. */
 export async function sendReminders(env: Env, now = Date.now()): Promise<number> {
   const token = env.BOT_TOKEN ?? '';
@@ -554,7 +587,6 @@ export async function sendReminders(env: Env, now = Date.now()): Promise<number>
     )
     .bind(now - IDLE_AFTER, now - REMIND_EVERY, MAX_MISSES, minute, DEFAULT_TZ, QUIET.from * 60, QUIET.to * 60, BATCH)
     .all<{ id: number; lang: string; misses: number; tz: number | null; sonya: number | null; spoil: number | null; streak: number | null; gift: string | null; cashier: number | null; day: number | null; reason: string | null; helper: string | null; chest: number | null; letter: string | null; ord: string | null; qty: number | null }>();
-  if (!results.length) return 0;
   const app = env.APP_URL ?? '';
   const events = await liveEventsFor(env);
   let sent = 0;
@@ -583,12 +615,111 @@ export async function sendReminders(env: Env, now = Date.now()): Promise<number>
     const reminder = pickReminder(player, now, events);
     try {
       await deliver(token, app, row.id, reminder, lang);
+    } catch {
+      // Бот заблокирован или чата нет - больше не пишем.
+      await db.prepare('UPDATE players SET reminded_at = ?, misses = ? WHERE id = ?').bind(now, BLOCKED, row.id).run();
+      continue;
+    }
+    sent++;
+    // Письмо ушло: сбой базы после него - не блокировка (раньше такой сбой ставил misses = 99).
+    try {
       await db.prepare('UPDATE players SET reminded_at = ?, misses = misses + 1 WHERE id = ?').bind(now, row.id).run();
       await db.prepare('INSERT INTO hooks (id, reason, updated) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET reason = excluded.reason').bind(row.id, reminder.reason, now).run();
-      sent++;
+      await logSent(db, row.id, now, reminder.reason, player.day, (row.misses ?? 0) + 1);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  return sent + (await sendWinback(env, db, token, now, events, BATCH - sent));
+}
+
+/**
+ * Письмо тем, кому бот перестал писать (winback): сегодня у игрока (по его дате) один из первых
+ * WINBACK_DAYS дней новогодних открыток - праздник из того же календаря, что у открыток в игре
+ * (DEFAULT_EVENTS или свой, docs/EVENTS.md). null - не сегодня.
+ */
+export function winbackEvent(events: LiveEvent[], date: string): LiveEvent | null {
+  const e = activeEvent(events, date);
+  if (e?.theme !== 'newyear') return null;
+  const card = cardOf(e, date);
+  return card && card.n <= WINBACK_DAYS ? e : null;
+}
+
+/** Номер дня с 1970-01-01 (как у Math.floor(время / сутки)) для даты «ГГГГ-ММ-ДД». */
+const epochDay = (date: string): number => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / (24 * HOUR);
+
+/**
+ * Окно письма в номерах дней (включительно), если оно идёт сейчас хоть в одном часовом поясе
+ * (от UTC-12 до UTC+14); null - ни у кого не идёт, и в базу не ходим.
+ */
+export function winbackWindow(events: LiveEvent[], now: number): { from: number; to: number } | null {
+  const last = dateAt(now, 14 * 60);
+  for (let date = dateAt(now, -12 * 60); date <= last; date = addDays(date, 1)) {
+    const e = winbackEvent(events, date);
+    const card = e ? cardOf(e, date) : null;
+    if (!card) continue;
+    const from = epochDay(date) - (card.n - 1);
+    return { from, to: from + Math.min(WINBACK_DAYS, card.total) - 1 };
+  }
+  return null;
+}
+
+/** Письмо winback: открытка дня от Снегурочки; доросшим до Супермаркета - строка про «Универмаг». */
+export function winbackReminder(lang: Lang, date: string, e: LiveEvent, level: number | null): Reminder | null {
+  const card = cardReminder(e, date, lang);
+  if (!card) return null;
+  const text = (level ?? -1) >= WINBACK_STORE_LEVEL ? `${card.text}\n\n${TEXTS[lang]['winback.store']}` : card.text;
+  return { reason: 'winback', face: card.face, text };
+}
+
+/**
+ * Второй проход cron: одно письмо тем, у кого после трёх напоминаний бот замолчал (misses ровно
+ * MAX_MISSES) и кто не заходил WINBACK_IDLE. Тихие часы и пояс - как у обычных; каждому - строго
+ * один раз: misses сначала ставим WINBACK_DONE (только если было MAX_MISSES), потом пишем.
+ */
+async function sendWinback(env: Env, db: D1, token: string, now: number, events: LiveEvent[], limit: number): Promise<number> {
+  const window = winbackWindow(events, now);
+  if (!window || limit <= 0) return 0;
+  // Как у обычных: минута дня (+1440, чтобы не уйти в минус) - для тихих часов; и номер дня игрока по
+  // его поясу - чтобы в пачку попали только те, у кого сейчас окно письма.
+  const absolute = Math.floor(now / 60_000);
+  const minute = (absolute % 1440) + 1440;
+  const { results } = await db
+    .prepare(
+      `SELECT p.id AS id, p.lang AS lang, h.tz AS tz, COALESCE(h.day, pr.day) AS day, pr.level AS level
+       FROM players p LEFT JOIN hooks h ON h.id = p.id LEFT JOIN progress pr ON pr.id = p.id
+       WHERE p.misses = ?1 AND p.last_seen < ?2 AND (p.reminded_at IS NULL OR p.reminded_at < ?3)
+         AND (?4 + COALESCE(h.tz, ?5)) % 1440 >= ?6 AND (?4 + COALESCE(h.tz, ?5)) % 1440 < ?7
+         AND CAST((?8 + COALESCE(h.tz, ?5)) / 1440 AS INTEGER) BETWEEN ?9 AND ?10
+       LIMIT ?11`,
+    )
+    .bind(MAX_MISSES, now - WINBACK_IDLE, now - REMIND_EVERY, minute, DEFAULT_TZ, QUIET.from * 60, QUIET.to * 60, absolute, window.from, window.to, limit)
+    .all<{ id: number; lang: string; tz: number | null; day: number | null; level: number | null }>();
+  const app = env.APP_URL ?? '';
+  let sent = 0;
+  for (const row of results) {
+    const lang = langOf(row.lang);
+    const tz = row.tz ?? DEFAULT_TZ;
+    if (!daytime(now, tz)) continue;
+    const date = dateAt(now, tz);
+    const e = winbackEvent(events, date);
+    const reminder = e ? winbackReminder(lang, date, e, row.level) : null;
+    if (!reminder) continue;
+    // Сначала отметка, потом письмо: два запуска cron подряд второго письма не пошлют.
+    const claim = await db.prepare('UPDATE players SET reminded_at = ?, misses = ? WHERE id = ? AND misses = ?').bind(now, WINBACK_DONE, row.id, MAX_MISSES).run();
+    if (!claim.meta?.changes) continue;
+    try {
+      await deliver(token, app, row.id, reminder, lang);
     } catch {
-      // Бот заблокирован или чата нет — больше не пишем.
-      await db.prepare('UPDATE players SET reminded_at = ?, misses = 99 WHERE id = ?').bind(now, row.id).run();
+      await db.prepare('UPDATE players SET misses = ? WHERE id = ?').bind(BLOCKED, row.id).run();
+      continue;
+    }
+    sent++;
+    try {
+      await db.prepare('INSERT INTO hooks (id, reason, updated) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET reason = excluded.reason').bind(row.id, reminder.reason, now).run();
+      await logSent(db, row.id, now, reminder.reason, row.day ?? 0, WINBACK_DONE);
+    } catch (error) {
+      console.error(error);
     }
   }
   return sent;

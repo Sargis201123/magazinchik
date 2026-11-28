@@ -13,7 +13,7 @@ import * as persons from './persons';
 import * as effects from './effects';
 import * as motion from './motion';
 import * as shelves from './shelves';
-import { stockShelf } from './staff';
+import { claimShelf, releaseShelf, stockShelf } from './staff';
 import { levelPace, shelfToFill } from '../game/loader';
 import { slotOf } from '../game/economy';
 
@@ -126,25 +126,32 @@ async function stockLoop(scene: StoreScene, me: Phaser.GameObjects.Container, bo
     if (scene.night) return goHome(scene, me, alive);
     const pace = (apprStockPace(scene.state) || 1) * levelPace(scene.state);
     const speed = STAFF_SPEED * pace;
-    const index = scene.running ? shelfToFill(scene.state) : -1;
+    // К полке, куда уже несёт грузчик, не идёт (scenes/staff.ts claimShelf).
+    const index = scene.running ? shelfToFill(scene.state, scene.stocking) : -1;
     if (index < 0) {
       if (Phaser.Math.Distance.Between(me.x, me.y, home.x, home.y) > 2) await persons.walk(scene, me, home.x, home.y, speed);
       await scene.wait(500);
       continue;
     }
-    const { doorway, pickup } = scene.layout.warehouse;
-    const route = shelves.routeTo(scene, index);
-    await persons.walkVia(scene, me, [doorway, pickup], speed);
-    await scene.wait(PICKUP_MS / pace);
-    if (!alive()) return;
-    box.setVisible(true);
-    await persons.walkVia(scene, me, [doorway, ...route], speed);
-    await scene.wait(PLACE_MS / pace);
-    if (!alive()) return;
-    box.setVisible(false);
-    stockShelf(scene, index, me);
-    deed(scene);
-    await persons.walkVia(scene, me, route.slice(0, -1).reverse(), speed);
+    claimShelf(scene, index, me);
+    try {
+      const { doorway, pickup } = scene.layout.warehouse;
+      const route = shelves.routeTo(scene, index);
+      await persons.walkVia(scene, me, [doorway, pickup], speed);
+      await scene.wait(PICKUP_MS / pace);
+      if (!alive()) return;
+      box.setVisible(true);
+      await persons.walkVia(scene, me, [doorway, ...route], speed);
+      await scene.wait(PLACE_MS / pace);
+      if (!alive()) return;
+      box.setVisible(false);
+      stockShelf(scene, index, me);
+      deed(scene);
+      releaseShelf(scene, index, me);
+      await persons.walkVia(scene, me, route.slice(0, -1).reverse(), speed);
+    } finally {
+      releaseShelf(scene, index, me);
+    }
   }
 }
 

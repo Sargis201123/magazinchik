@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { newGame, SHELF_KINDS, STORE_LEVELS, type StoreState } from '../src/game/economy';
-import { markOnb, startCohort } from '../src/game/onboarding';
+import { newGame, onShelves, SHELF_KINDS, STORE_LEVELS, warehouseCapacity, warehouseCount, type ProductId, type StoreState } from '../src/game/economy';
+import { markOnb, onbDone, startCohort } from '../src/game/onboarding';
 import {
   cleanHall,
+  dayOneRefill,
   dreamGoal,
   dreamShelf,
   FIRST_GIFT,
@@ -143,6 +144,70 @@ describe('подарок после первого дня', () => {
     const loaded = loadGame();
     expect(loaded?.onb?.done).toEqual(expect.arrayContaining(['gift', 'stock']));
     expect(loaded?.decor.active.counter).toBe(FIRST_GIFT);
+  });
+});
+
+describe('закрыл игру посреди первого дня - бабушка подвезла товар', () => {
+  const stockOf = (s: StoreState, id: ProductId): number => (s.warehouse[id]?.length ?? 0) + onShelves(s, id);
+  const start = fresh();
+  // Распродал почти всё и вышел: день начнётся заново, а склад и полки - как в сохранении.
+  const sold = (patch: Partial<StoreState> = {}): StoreState =>
+    markOnb(
+      markOnb(
+        fresh({
+          money: 900,
+          warehouse: {},
+          shelves: start.shelves.map((sh) => (sh.kind === 'produce' ? { ...sh, items: { potatoes: [{ age: 0 }, { age: 0 }] } } : { ...sh, items: {} })),
+          ...patch,
+        }),
+        'open',
+      ),
+      'sale',
+    );
+
+  it('склад и полки - до стартового запаса новой игры, один раз', () => {
+    const r = dayOneRefill(sold())!;
+    expect(r).not.toBeNull();
+    for (const id of ['bread', 'apples', 'potatoes'] as const) expect(stockOf(r.state, id)).toBe(stockOf(start, id));
+    expect(r.units).toBe(stockOf(start, 'bread') + stockOf(start, 'apples') + stockOf(start, 'potatoes') - 2);
+    // Не за деньги и в пределах склада; товар сразу на полках.
+    expect(r.state.money).toBe(900);
+    expect(warehouseCount(r.state)).toBeLessThanOrEqual(warehouseCapacity(r.state));
+    expect(r.state.shelves.find((sh) => sh.kind === 'bakery')!.items.bread?.length).toBeGreaterThan(0);
+    // Вышел и зашёл ещё раз - второй раз не подвозит.
+    expect(onbDone(r.state, 'refill')).toBe(true);
+    expect(dayOneRefill(r.state)).toBeNull();
+    const again = { ...r.state, warehouse: {}, shelves: sold().shelves };
+    expect(dayOneRefill(again)).toBeNull();
+  });
+
+  it('только меньше стартового: лишнего не убирает, полного не трогает', () => {
+    const r = dayOneRefill(sold({ warehouse: { potatoes: Array.from({ length: 15 }, () => ({ age: 0 })) } }))!;
+    expect(stockOf(r.state, 'potatoes')).toBe(17);
+    expect(stockOf(r.state, 'bread')).toBe(stockOf(start, 'bread'));
+    // Товара и так как в начале (вышел сразу после ленточки) - ничего, и отметки нет: подвоз ещё впереди.
+    const full = markOnb(fresh(), 'ribbon');
+    expect(dayOneRefill(full)).toBeNull();
+    expect(onbDone(full, 'refill')).toBe(false);
+  });
+
+  it('не хватает штуки-другой (сохранение с первой продажи) - подвоз не тратится, остаётся на потом', () => {
+    // Продал 2 картошки и вышел: сохранение с первой продажи, товара почти как в начале.
+    const potatoes = stockOf(start, 'potatoes');
+    const almost = markOnb(markOnb(fresh({ warehouse: { ...start.warehouse, potatoes: (start.warehouse.potatoes ?? []).slice(2) } }), 'open'), 'sale');
+    expect(stockOf(almost, 'potatoes')).toBe(potatoes - 2);
+    expect(dayOneRefill(almost)).toBeNull();
+    expect(onbDone(almost, 'refill')).toBe(false);
+    // Потом товар кончился по-настоящему - подвоз есть.
+    expect(dayOneRefill(sold())).not.toBeNull();
+  });
+
+  it('только первый день начавшейся игры нового начала', () => {
+    // День ещё не начинался (новая игра, до ленточки) - это не «заново».
+    expect(dayOneRefill(fresh({ warehouse: {} }))).toBeNull();
+    expect(dayOneRefill(sold({ day: 2 }))).toBeNull();
+    expect(dayOneRefill(markOnb({ ...old(), warehouse: {}, onboarding: 'tour' }, 'open'))).toBeNull();
+    expect(dayOneRefill({ ...old(), warehouse: {} })).toBeNull();
   });
 });
 

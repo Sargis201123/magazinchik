@@ -3,7 +3,7 @@
 // глава сюжета, помещения, испытания недели, ярмарка, сезоны, праздники, погода.
 
 import type { TextKey } from '../i18n/ru';
-import { nextStoreLevel, START_DEBT, type StoreState } from './economy';
+import { nextStoreLevel, PRODUCTS, SHELF_KINDS, START_DEBT, type StoreState } from './economy';
 import { CHAPTERS } from './story';
 import { arcTeaser } from './arcs';
 import { isFairDay } from './fair';
@@ -11,19 +11,29 @@ import { seasonFor } from './endless';
 import { weekFor, WEEKS } from './weeks';
 import { holidayFor } from './calendar';
 import { weatherFor, WEATHER_EFFECTS } from './weather';
-import { openTabs } from './onboarding';
-import { dreamGoal, quietDays } from './firstday';
+import { dreamShelf, onbDone, openTabs, tabOpen } from './onboarding';
+import { dreamEmpty, dreamGoal, quietDays } from './firstday';
+import { restockPlan } from './restock';
+import { priceFor } from './suppliers';
+import { guestsToday } from './day';
+import { tutStep } from './tutorial';
+import { GIANT_REMATCH_DAYS, giantStage } from './giant';
+import { BRANCH_PRICE, branchOpen } from './branch';
+import { inZar, ZAR_PRICE, zarOpen } from './zarechye';
+import { HOOD, hoodName, nextHood } from './hood';
 
 type Params = Record<string, number | string>;
 
 /** Главная цель: строка, полоска 0…1 и что делать дальше (одной строкой, по нажатию на полоску). */
 export interface Goal {
-  id: 'debt' | 'orders' | 'level' | 'rating' | 'inspections' | 'weekly' | 'dream';
+  id: 'debt' | 'orders' | 'level' | 'rating' | 'inspections' | 'weekly' | 'dream' | 'giant' | 'branch' | 'zar' | 'hood';
   icon: string;
   key: TextKey;
   params: Params;
   progress: number;
   next: TextKey;
+  /** Цель уже по карману: вместо полоски - призыв (мечта: «купи утром», firstday.ts). */
+  call?: boolean;
 }
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
@@ -42,6 +52,57 @@ function levelGoal(s: StoreState): Goal | null {
   };
 }
 
+/** Копить на покупку в «Развитии» (филиал, Заречье, улучшение района): «{name}»: деньги / цена. */
+function buyGoal(s: StoreState, id: 'branch' | 'zar' | 'hood', icon: string, name: TextKey, cost: number, next: TextKey): Goal {
+  return {
+    id,
+    icon,
+    key: 'goal.level',
+    params: { name, n: Math.min(s.money, cost), cost },
+    progress: s.debt > 0 ? 0 : clamp01(s.money / cost),
+    next: s.debt > 0 ? 'goal.next.debtBuy' : next,
+  };
+}
+
+/** «Гигант» за дорогой: сколько до открытия, как идёт битва (выручка и рейтинг), когда реванш. null - побеждён. */
+function giantGoal(s: StoreState): Goal | null {
+  const stage = giantStage(s);
+  switch (stage.phase) {
+    case 'build':
+      return { id: 'giant', icon: '🏗️', key: 'goal.giantBuild', params: { n: stage.left }, progress: clamp01(1 - stage.left / stage.total), next: 'giant.box.prepare' };
+    case 'battle':
+      return {
+        id: 'giant',
+        icon: '⚔️',
+        key: 'goal.giantBattle',
+        params: { n: Math.min(stage.revenue, stage.target), target: stage.target, r: s.rating.toFixed(1) },
+        progress: clamp01(stage.revenue / Math.max(1, stage.target)),
+        next: 'goal.next.giantBattle',
+      };
+    case 'lost':
+      return { id: 'giant', icon: '🏬', key: 'goal.giantRematch', params: { n: stage.left }, progress: clamp01(1 - stage.left / GIANT_REMATCH_DAYS), next: 'giant.box.prepare' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Свободная игра (28.11): по очереди «Гигант» (стройка → битва → реванш), филиал в его здании, гипермаркет,
+ * Заречье, самое дешёвое улучшение района. Раньше без филиала здесь сразу шли испытания недели - и игроку
+ * между финалом и битвой было некуда идти. В Заречье - его помещения (у Центра своя очередь).
+ */
+function lateGoal(s: StoreState): Goal | null {
+  if (inZar(s)) return levelGoal(s);
+  const giant = giantGoal(s);
+  if (giant) return giant;
+  if (branchOpen(s)) return buyGoal(s, 'branch', '🏬', 'branch.title', BRANCH_PRICE, 'goal.next.branch');
+  const level = levelGoal(s);
+  if (level) return level;
+  if (zarOpen(s)) return buyGoal(s, 'zar', '🌉', 'zar.title', ZAR_PRICE, 'goal.next.zar');
+  const hood = nextHood(s);
+  return hood ? buyGoal(s, 'hood', HOOD[hood].icon, hoodName(hood), HOOD[hood].price, 'goal.next.hood') : null;
+}
+
 /** Испытания недели: сколько из трёх уже готово (и доля пути к ближайшему). */
 function weeklyGoal(s: StoreState): Goal | null {
   const list = s.weekly?.challenges ?? [];
@@ -52,8 +113,8 @@ function weeklyGoal(s: StoreState): Goal | null {
 }
 
 /**
- * Одна цель на экране: глава сюжета (её условие), после сюжета — следующее помещение, а когда расти
- * некуда — испытания недели. null — показывать нечего.
+ * Одна цель на экране: глава сюжета (её условие), после сюжета - «Гигант», филиал, гипермаркет, Заречье и район
+ * (lateGoal), а когда всё это пройдено - испытания недели. null - показывать нечего.
  */
 export function mainGoal(s: StoreState): Goal | null {
   // Первые дни новичка — мечта (новая полка, потом расширение), а не долг (firstday.ts).
@@ -89,6 +150,9 @@ export function mainGoal(s: StoreState): Goal | null {
       const n = Math.min(2, s.story.inspectionsPassed);
       return { id: 'inspections', icon: '📋', key: 'goal.inspections', params: { n }, progress: n / 2, next: 'goal.next.inspections' };
     }
+    case -1:
+      // Сюжет пройден - свободная игра.
+      return lateGoal(s) ?? weeklyGoal(s);
     default:
       return levelGoal(s) ?? weeklyGoal(s);
   }
@@ -168,7 +232,9 @@ export function tomorrowTeaser(s: StoreState): Teaser {
   const arc = arcTeaser(s);
   if (arc) return { key: 'teaser.arc', params: { icon: arc.icon, name: `arc.${arc.id}.name` } };
   const goal = mainGoal(s);
-  if (goal && goal.id !== 'weekly' && goal.progress >= TEASER_NEAR && goal.progress < 1) return { key: 'teaser.goal', params: { goal: goal.key, ...goal.params } };
+  // Отсчёт до «Гиганта» и до реванша - не цель, которую можно «дожать» (полоска растёт сама).
+  const countdown = goal?.key === 'goal.giantBuild' || goal?.key === 'goal.giantRematch';
+  if (goal && goal.id !== 'weekly' && !countdown && goal.progress >= TEASER_NEAR && goal.progress < 1) return { key: 'teaser.goal', params: { goal: goal.key, ...goal.params } };
   if (goal?.id === 'level' && goal.progress >= 1) return { key: 'teaser.levelReady', params: { name: goal.params.name } };
   const weekly = (s.weekly?.challenges ?? []).find((c) => !c.done && c.progress / Math.max(1, c.target) >= 0.8);
   if (weekly) return { key: 'teaser.weekly', params: {} };
@@ -184,6 +250,53 @@ export function tomorrowTeaser(s: StoreState): Teaser {
   if (tab) return { key: 'teaser.tab', params: { tab: `tab.${tab}` } };
   const weather = weatherFor(day);
   return { key: weather === 'clear' ? 'teaser.clear' : 'teaser.weather', params: { icon: WEATHER_EFFECTS[weather].icon, name: `weather.name.${weather}` } };
+}
+
+// ---------- Мечта на 2-е утро (28.11) ----------
+// Здесь, а не в firstday.ts: нужен план «Закупить нужное» (restock.ts), а он через day.ts сам тянет firstday.ts.
+
+/** Куда бабушка ведёт к мечте: buy - к кнопке самой полки во «Зале», stock - положить в новую полку товар. */
+export type DreamLead = 'buy' | 'stock';
+
+/**
+ * Мечта сегодня поставлена и пуста (firstday.ts dreamEmpty), а «Закупить нужное» её товар правда купит: хватает
+ * денег и места. Склад после утренней закупки забит - не купит (покупка идёт через склад), и звать незачем.
+ */
+export function dreamStockable(s: StoreState): boolean {
+  const kind = s.onb?.dream?.kind;
+  return Boolean(kind) && dreamEmpty(s) && restockPlan(s, priceFor(s), guestsToday(s)).lines.some((l) => PRODUCTS[l.pid].category === kind);
+}
+
+/**
+ * На мечту хватит и после «Закупить нужное». Во 2-е утро бабушка ведёт к мечте уже после закупки (план пуст), а в 3-е
+ * закупки до мечты ещё не было: без этой проверки мечта съедала деньги на товар для тех полок, что уже стоят
+ * (утро 3-го дня с 400-600 монетами: после мечты закупка брала молоко и 1 хлеб вместо хлеба и картошки, 28.11).
+ */
+function dreamAfterRestock(s: StoreState): boolean {
+  const kind = dreamShelf(s);
+  return kind !== null && s.money - restockPlan(s, priceFor(s), guestsToday(s)).total >= SHELF_KINDS[kind].price;
+}
+
+/**
+ * Бабушка ведёт к мечте во 2-е и 3-е утро, пока идёт её обучение, - после «Закупить нужное» (шаг «Открыть»
+ * во 2-е утро, «Зал» - в 3-е). buy - на мечту хватает и после закупки и вкладка «Зал» открыта: стрелка на вкладку,
+ * потом на кнопку полки; stock - мечту поставили сегодня, она пустая, а закупка её наполнит: стрелка на «Закупить
+ * нужное». null - как раньше: денег не хватает, обучение пропущено, кончилось или идёт повтором из профиля, мечта уже стоит.
+ */
+export function dreamLead(s: StoreState): DreamLead | null {
+  const step = s.tut?.replay ? null : tutStep(s);
+  if (!quietDays(s) || s.day < 2 || (step !== 'open' && step !== 'hall')) return null;
+  if (s.onb?.dream) return dreamStockable(s) ? 'stock' : null;
+  return !onbDone(s, 'dream') && tabOpen(s, 'hall') && dreamAfterRestock(s) ? 'buy' : null;
+}
+
+/**
+ * Итоги 1-го дня новичка: на мечту хватит и после утренней «Закупить нужное» - строка «утром поставишь свою
+ * мечту» (утром бабушка к ней и ведёт, dreamLead выше). s - уже утро 2-го дня (после ночи).
+ */
+export function dreamTeaser(s: StoreState): Teaser | null {
+  if (!quietDays(s) || s.day !== 2 || !dreamAfterRestock(s)) return null;
+  return { key: 'teaser.dream', params: { name: SHELF_KINDS[dreamShelf(s)!].nameKey } };
 }
 
 /** Параметры, которые сами — ключи текста (название помещения, главы, погоды), переводятся при показе. */

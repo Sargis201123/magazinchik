@@ -147,3 +147,17 @@ describe('сохранение в телефоне', () => {
     }
   });
 });
+
+describe('склад больше (28.11)', () => {
+  it('старое сохранение «Универмага» с полным складом на 230 штук грузится целиком, места стало больше', async () => {
+    const { loadGame, saveGame } = await import('../src/game/save');
+    const { warehouseCapacity, warehouseCount } = await import('../src/game/economy');
+    const units = (n: number) => Array.from({ length: n }, () => ({ age: 0 }));
+    const old = { ...newGame(), level: 4, warehouse: { water: units(100), juice: units(80), soap: units(50) } };
+    saveGame(old);
+    const s = loadGame()!;
+    expect(warehouseCount(s)).toBe(230);
+    expect(warehouseCapacity(s)).toBe(350);
+    expect(s.warehouse.water).toHaveLength(100);
+  });
+});

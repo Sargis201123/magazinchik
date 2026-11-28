@@ -50,7 +50,7 @@ import { socialPing, WELCOME_GIFT } from '../platform/social';
 import { fetchTester } from '../platform/tester';
 import { markTester } from '../game/tester';
 import { HELP_HOLD, HELP_QUEUE } from '../game/help';
-import { reportProgress, setProgressSource, track } from '../platform/analytics';
+import { reportProgress, setHideHook, setProgressSource, track } from '../platform/analytics';
 import { pickCohort, startCohort, type Cohort } from '../game/onboarding';
 import { SayBubble } from '../ui/onboarding';
 import type { TutStep } from '../game/tutorial';
@@ -266,6 +266,10 @@ export class StoreScene extends Phaser.Scene {
   private playAt = 0;
   /** Какие реплики бабушка уже сказала в этот запуск (убранная касанием не возвращается). */
   readonly onbSaid = new Set<string>();
+  /** Вернулся посреди первого дня, бабушка подвезла товар (firstday.ts dayOneRefill): сказать об этом, когда день начнётся. */
+  grannyRefill = false;
+  /** Первый запуск новой игры: игру скрыли до конца первого дня - onb_hide (один раз). */
+  hideTracked = false;
   /** Сколько раз бабушка уже похвалила в этот запуск (реплики идут по кругу). */
   praised = 0;
   praisedAt = '';
@@ -499,6 +503,8 @@ export class StoreScene extends Phaser.Scene {
   trash = new Set<Phaser.GameObjects.Image>();
   /** Мусор, за которым уже кто-то пошёл. */
   claimedTrash = new Set<Phaser.GameObjects.Image>();
+  /** Полки, к которым уже несут товар со склада: индекс полки - кто несёт (грузчики и ученик к одной не идут). */
+  stocking = new Map<number, Phaser.GameObjects.Container>();
   workers = new Map<StaffRole, Worker>();
   /** Ученик в зале и пакет у него на кассе (scenes/apprentice.ts). */
   appr?: Phaser.GameObjects.Container;
@@ -520,8 +526,17 @@ export class StoreScene extends Phaser.Scene {
   seller!: Phaser.GameObjects.Container;
   carried!: Phaser.GameObjects.Image;
   sellerBusy = false;
-  /** Номер текущего дела продавца: смена номера отменяет дело (продавца позвали к кассе). */
+  /** Номер текущего дела продавца: смена номера отменяет дело (перестройка зала, заложник). */
   choreId = 0;
+  /** Какое дело у хозяина сейчас (staff.doChore): раскладка товара или другое; null - без дела. */
+  ownerChore: 'restock' | 'other' | null = null;
+  /**
+   * Касса ждёт хозяина: игрок нажал кассу (или улицу), пока тот был занят делом. Дело он не бросает - доделает
+   * (раскладку - до конца ходки с коробкой), вернётся и сам пробьёт ждущего (staff.returnSeller).
+   */
+  serveQueued = false;
+  /** Полку нажали, пока хозяин пробивал: разложит её, как только закончит (staff.restockIfQueued); -1 - нет. */
+  restockQueued = -1;
   lastCall = 0;
   timeLeft = DAY_SECONDS;
   /** Инспектор: 'pending' — ещё не пришёл, 'here' — ходит по залу, 'done' — ушёл. */
@@ -779,6 +794,9 @@ export class StoreScene extends Phaser.Scene {
     // Шаги первых минут уходят на сервер сразу, не дожидаясь конца дня (platform/analytics.ts).
     // В гостях у друга на экране его магазин — свой прогресс тогда не шлём.
     setProgressSource(() => (savingPaused() ? undefined : this.state));
+    // Первый запуск новой игры: скрыл игру (свернул Telegram, закрыл) до конца 1-го дня - onb_hide, один раз;
+    // уходит на сервер тем же запросом, что и очередь при сворачивании (platform/analytics.ts).
+    setHideHook(save ? null : () => newcomer.trackHide(this));
     // Пока игрока не было, кассир торговал: деньги — в кассу, полки чуть пустеют.
     const away = save && savedAt ? awayTrade(this.state, trustedNow() - savedAt) : null;
     if (away) {
@@ -1107,6 +1125,7 @@ export class StoreScene extends Phaser.Scene {
     staff.updateRot(this, dt);
     shoppers.updateScanBar(this);
     staff.callSellerIfNeeded(this);
+    staff.restockIfQueued(this);
     // Пока говорит бабушка (облачком или у подсветки обучения), та же подсказка снизу не повторяется.
     const raw = newcomer.currentHint(this);
     // Та же подсказка, что у подсветки обучения (касса, полка), снизу не повторяется; другие (вор, мусор) — да.
@@ -1206,6 +1225,9 @@ export class StoreScene extends Phaser.Scene {
     this.disposeWorld();
     this.choreId++;
     this.sellerBusy = false;
+    this.ownerChore = null;
+    this.serveQueued = false;
+    this.restockQueued = -1;
     // Кто ждал кофе — уже не дождётся: отпускаем, чтобы никто не застрял.
     for (const o of this.coffeeOrders.splice(0)) o.done();
     this.coffeeCounter = false;

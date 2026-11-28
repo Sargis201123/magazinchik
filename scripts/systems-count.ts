@@ -17,7 +17,7 @@ import { TRICK_FROM_DAY } from '../src/game/tricks';
 import { STAFF_EVENT_FROM } from '../src/game/staffEvents';
 import { WAR_FROM_DAY } from '../src/game/war';
 import { BEST_EVERY } from '../src/game/career';
-import { GIANT_FROM_DAY } from '../src/game/giant';
+import { GIANT_BATTLE_DAY, GIANT_BUILD_DAYS } from '../src/game/giant';
 
 /** Первый помощник — на 5-й день (бабушка советует грузчика, tut.week.staff); от него считаются системы персонала. */
 const HIRE = 5;
@@ -57,7 +57,8 @@ const KEPT: System[] = [
   { name: 'война цен с Эдуардом', from: WAR_FROM_DAY, decision: true },
   { name: 'донос Эдуарда', from: SNITCH_FROM_DAY },
   { name: '«сотрудник месяца»', from: HIRE + BEST_EVERY, decision: true },
-  { name: '«Гигант»', from: GIANT_FROM_DAY },
+  // 28.11: стройка - с финала сюжета (обычно 45-55-й день), битва - не раньше 70-го.
+  { name: '«Гигант»', from: GIANT_BATTLE_DAY - GIANT_BUILD_DAYS },
 ];
 
 /** Убрано 02.11 — с какого дня встречалось раньше (прежние константы). */
