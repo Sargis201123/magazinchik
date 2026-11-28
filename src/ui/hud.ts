@@ -19,6 +19,7 @@ import { goalText } from './nudge';
 import { QuestChip, type QuestRow } from './today';
 import { FloorSwitch } from './floorSwitch';
 import { moneyLabel } from '../game/tester';
+import { storyChoice, type ShareMode } from '../platform/shareCard';
 
 /** Сколько штук на полках считается «мало» и сколько таких товаров показывать в панели. */
 const LOW_ON_SHELF = 3;
@@ -368,7 +369,8 @@ export class Hud {
     losses: LossAdvice[],
     reviews: Review[],
     onNext: () => void,
-    onShare?: (button: HTMLButtonElement) => void,
+    /** «Поделиться» (другу) и «В историю» - platform/shareCard.ts. */
+    onShare?: (button: HTMLButtonElement, mode: ShareMode) => void,
     /** «Приходи завтра»: Соня что-то хотела сказать (game/drama.ts) — строка с её портретом. */
     teaser?: string,
     /**
@@ -518,10 +520,17 @@ export class Hud {
       row.append(face, el('span', '', teaser));
       card.append(row);
     }
-    // Карточка итогов для сторис или чата (platform/shareCard.ts).
+    // Карточка итогов (platform/shareCard.ts): «Поделиться» - другу, окном Telegram с кнопкой «Играть»;
+    // рядом «В историю», если этот Telegram умеет и то и другое.
     if (onShare) {
-      const share: HTMLButtonElement = button(t('share.button'), () => onShare(share), 'ui-btn secondary');
-      card.append(share);
+      const row = el('div', 'ui-share-row');
+      const share: HTMLButtonElement = button(t('share.button'), () => onShare(share, 'friend'), 'ui-btn secondary');
+      row.append(share);
+      if (storyChoice()) {
+        const story: HTMLButtonElement = button(t('share.toStory'), () => onShare(story, 'story'), 'ui-btn secondary');
+        row.append(story);
+      }
+      card.append(row);
     }
     // Выручка за последние 7 дней: сегодня — жёлтым.
     const week = history.slice(-7);

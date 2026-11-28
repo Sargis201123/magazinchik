@@ -32,7 +32,8 @@ import { endSale, WEEK_IDS, WEEK_STEPS, WEEKS } from '../game/weeks';
 import { onbDone } from '../game/onboarding';
 import { eveningSceneCard, firstGiftCard, sayInline } from '../ui/onboarding';
 import { tutDayEnd, tutPass, tutStep } from '../game/tutorial';
-import { shareDay as shareDayCard } from '../platform/shareCard';
+import { shareDay as shareDayCard, type ShareMode } from '../platform/shareCard';
+import { INVITE_FROM } from '../game/invite';
 import { payFriend } from '../platform/multiplayer';
 import { friendsAtWork } from '../game/staff';
 import { kitchenOpen } from '../game/kitchen';
@@ -552,7 +553,7 @@ export function finishDay(scene: StoreScene): void {
         if (gifted) firstGiftCard(evening);
         else evening();
       },
-      (button) => void shareDay(scene, button, finishedDay),
+      (button, mode) => void shareDay(scene, button, finishedDay, mode),
       teaser,
       scene.state.bankrupt ? undefined : tomorrowLines(scene),
       firstDay,
@@ -662,9 +663,13 @@ export async function takeFriendHelp(scene: StoreScene): Promise<void> {
   toast('assets/ico_handshake.png', t('help.came.title'), t('help.came.text', { names: shown, sum: names.length * HELP_THANKS }));
 }
 
-/** «Поделиться итогами»: карточка в историю Telegram, в окно «Поделиться» или в чат с ботом. */
-export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day: number): Promise<void> {
+/**
+ * «Поделиться итогами»: карточка другу окном Telegram (mode friend - это и приглашение: invite_tap 3),
+ * в историю (mode story) или в чат с ботом.
+ */
+export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day: number, mode: ShareMode = 'friend'): Promise<void> {
   if (button.disabled) return;
+  if (mode === 'friend') track('invite_tap', day, INVITE_FROM.summary);
   button.disabled = true;
   const label = button.textContent;
   button.textContent = t('share.wait');
@@ -679,6 +684,7 @@ export async function shareDay(scene: StoreScene, button: HTMLButtonElement, day
       rating: scene.state.rating,
     },
     scene.dayShot,
+    mode,
   );
   button.textContent = label;
   button.disabled = false;

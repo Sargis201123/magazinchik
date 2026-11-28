@@ -250,7 +250,8 @@ import {
   upgradeKennel,
   wearDogOutfit,
 } from '../game/watch';
-import { claimFriends, INVITE_REWARD, inviteFriends, socialInfo, WELCOME_GIFT } from '../platform/social';
+import { claimFriends, inviteFriends, socialInfo, WELCOME_GIFT } from '../platform/social';
+import { INVITE_FROM, INVITE_MAX, INVITE_MIN, inviteReward } from '../game/invite';
 import { flushSoon, track } from '../platform/analytics';
 import { dreamShelf, MORNING_TABS, openAllTabs, openTabs, seeTab, tabNew, tabOpen, unlockTab } from '../game/onboarding';
 import { dreamStamp, newTag, tabHint } from './onboarding';
@@ -3620,15 +3621,21 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
    */
   const inviteLines = (): HTMLElement[] => {
     const info = socialInfo();
-    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: INVITE_REWARD, g: WELCOME_GIFT }))];
+    // Награда за друга - выручка вчерашнего дня в пределах (game/invite.ts), не всегда 500.
+    const reward = inviteReward(getState());
+    // Пределы - в тексте: на потолке «выручка вчерашнего дня» больше награды, иначе сумма выглядит ошибкой.
+    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: reward, g: WELCOME_GIFT, min: INVITE_MIN, max: INVITE_MAX }))];
     if (info?.friends) out.push(el('div', 'ui-muted', t('social.count', { n: info.friends })));
-    out.push(button(`📨 ${t('friends.invite')}`, () => void inviteFriends(t('social.share')), 'ui-btn secondary'));
+    out.push(button(`📨 ${t('friends.invite')}`, () => {
+      track('invite_tap', getState().day, INVITE_FROM.profile);
+      void inviteFriends(t('social.share'));
+    }, 'ui-btn secondary'));
     if (info?.unclaimed) {
-      const claim = button(t('social.claim', { n: info.unclaimed, r: INVITE_REWARD, sum: info.unclaimed * INVITE_REWARD }), () => {
+      const claim = button(t('social.claim', { n: info.unclaimed, r: reward, sum: info.unclaimed * reward }), () => {
         claim.disabled = true;
         void claimFriends().then((n) => {
           const now = getState();
-          update(n ? { ...now, money: now.money + n * INVITE_REWARD } : now, n ? 'success' : 'tap');
+          update(n ? { ...now, money: now.money + n * inviteReward(now) } : now, n ? 'success' : 'tap');
         });
       }, 'ui-btn');
       out.push(claim);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { daytime, DEFAULT_TZ, faceUrl, localMinutes, pickReminder, reasons, resetReminderPhotos, sendReminders, type Player } from '../api/_lib/remind';
+import { daytime, DEFAULT_TZ, faceUrl, localMinutes, MAX_MISSES, pickReminder, reasons, resetReminderPhotos, sendReminders, winbackEvent, winbackReminder, winbackWindow, WINBACK_DONE, type Player } from '../api/_lib/remind';
 import { saveHooks, socialPing } from '../api/_lib/social';
 import { events, eventsEdit, resetEventsCache } from '../api/_lib/live';
 import { DEFAULT_EVENTS, GUEST_IDS } from '../src/game/live';
@@ -42,9 +42,12 @@ const ping = async (id: number, extra: Record<string, unknown> = {}) =>
 /** Бот понарошку: что и кому отправили. */
 let calls: { method: string; body: Record<string, unknown> }[] = [];
 let failPhoto = false;
+/** Эти чаты заблокировали бота: Telegram отвечает 403. */
+let blocked = new Set<number>();
 beforeEach(() => {
   calls = [];
   failPhoto = false;
+  blocked = new Set();
   resetReminderPhotos();
   resetEventsCache();
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
@@ -52,6 +55,7 @@ beforeEach(() => {
     const body = JSON.parse(init.body) as Record<string, unknown>;
     if (method === 'getMe') return new Response(JSON.stringify({ ok: true, result: { username: 'magazinchik_bot' } }));
     calls.push({ method, body });
+    if (blocked.has(Number(body.chat_id))) return new Response(JSON.stringify({ ok: false, description: 'Forbidden: bot was blocked by the user' }), { status: 403 });
     if (method === 'sendPhoto' && failPhoto) return new Response(JSON.stringify({ ok: false, description: 'Bad Request: wrong file identifier/HTTP URL specified' }));
     return new Response(JSON.stringify({ ok: true, result: method === 'sendPhoto' ? { photo: [{ file_id: 'small' }, { file_id: 'big' }] } : {} }));
   });
@@ -277,5 +281,127 @@ describe('календарь праздников на сервере', () => {
     const body = JSON.stringify({ reset: true });
     expect((await eventsEdit(new Request('https://x/api/events-edit?key=secret', { method: 'POST', body }), env)).status).toBe(403);
     expect((await eventsEdit(new Request('https://x/api/events-edit?key=secret', { method: 'POST', headers: { 'x-key': 'wrong' }, body }), env)).status).toBe(403);
+  });
+});
+
+describe('письмо 1 декабря тем, кому бот перестал писать (winback)', () => {
+  const DAY = 86_400_000;
+  // 1 декабря 2026, 09:00 по Гринвичу: в Москве полдень, во Владивостоке 19:00, в Нью-Йорке 04:00.
+  const dec1 = Date.UTC(2026, 11, 1, 9);
+  const text = (c: { body: Record<string, unknown> }) => String(c.body.caption ?? c.body.text);
+
+  it('окно - первые три дня новогодних открыток из календаря, не из своей даты', () => {
+    expect(winbackEvent(DEFAULT_EVENTS, '2026-12-01')?.theme).toBe('newyear');
+    expect(winbackEvent(DEFAULT_EVENTS, '2026-12-03')?.theme).toBe('newyear');
+    for (const date of ['2026-11-30', '2026-12-04', '2026-12-31', '2027-01-02', '2027-02-21']) expect(winbackEvent(DEFAULT_EVENTS, date), date).toBeNull();
+    // Автор сдвинул открытки на 5 декабря - и письмо сдвинулось; выключил праздник - письма нет.
+    const moved = DEFAULT_EVENTS.map((e) => (e.theme === 'newyear' ? { ...e, cards: { from: '12-05', to: '12-31' } } : e));
+    expect(winbackEvent(moved, '2026-12-01')).toBeNull();
+    expect(winbackEvent(moved, '2026-12-07')?.theme).toBe('newyear');
+    expect(winbackEvent(DEFAULT_EVENTS.map((e) => ({ ...e, off: true })), '2026-12-01')).toBeNull();
+    // Окно в номерах дней: идёт хоть в одном поясе - есть, иначе в базу не ходим.
+    const first = Date.UTC(2026, 11, 1) / DAY;
+    expect(winbackWindow(DEFAULT_EVENTS, dec1)).toEqual({ from: first, to: first + 2 });
+    expect(winbackWindow(DEFAULT_EVENTS, Date.UTC(2026, 10, 30, 11))).toEqual({ from: first, to: first + 2 }); // на Кирибати уже 1-е
+    expect(winbackWindow(DEFAULT_EVENTS, Date.UTC(2026, 10, 29, 12))).toBeNull();
+    expect(winbackWindow(DEFAULT_EVENTS, Date.UTC(2026, 11, 4, 11))).toEqual({ from: first, to: first + 2 }); // на Бейкере ещё 3-е
+    expect(winbackWindow(DEFAULT_EVENTS, Date.UTC(2026, 11, 4, 13))).toBeNull();
+  });
+
+  it('текст - новогодняя открытка; с Супермаркета (level 3) и выше - строка про «Универмаг»', () => {
+    const e = DEFAULT_EVENTS[0];
+    const low = winbackReminder('ru', '2026-12-01', e, 2)!;
+    expect(low).toMatchObject({ reason: 'winback', face: 'snegurochka' });
+    expect(low.text).toBe('🎄 Снегурочка: «Открытка на 1 декабря уже ждёт тебя в магазинчике. До Нового года — 31 день!»');
+    expect(winbackReminder('ru', '2026-12-01', e, null)!.text).toBe(low.text);
+    expect(winbackReminder('ru', '2026-12-02', e, 3)!.text).toBe('🎄 Снегурочка: «Открытка на 2 декабря уже ждёт тебя в магазинчике. До Нового года — 30 дней!»\n\n🏬 На «Универмаге» одежда, фургон и двор теперь работают сами.');
+    expect(winbackReminder('en', '2026-12-01', e, 5)!.text).toContain('Department store');
+    expect(winbackReminder('uz', '2026-12-01', e, 4)!.text).toContain('Univermag');
+  });
+
+  /** Игрок, которому бот трижды написал и замолчал: misses, давно не заходил, помещение. */
+  async function silent(db: D1, id: number, opts: { tz?: number; misses?: number; idle?: number; level?: number; lang?: string } = {}): Promise<void> {
+    await socialPing(await ping(id, { tz: opts.tz ?? 180, lang: opts.lang ?? 'ru', hooks: { day: 9 } }), { BOT_TOKEN: TOKEN, DB: db });
+    await db.prepare('UPDATE players SET misses = ?, last_seen = ?, reminded_at = ? WHERE id = ?').bind(opts.misses ?? MAX_MISSES, dec1 - (opts.idle ?? 15) * DAY, dec1 - 12 * DAY, id).run();
+    if (opts.level !== undefined) await db.prepare('INSERT INTO progress (id, name, day, level) VALUES (?, ?, ?, ?)').bind(id, 'Тест', 40, opts.level).run();
+  }
+  const misses = async (db: D1, id: number) => (await db.prepare('SELECT misses FROM players WHERE id = ?').bind(id).first<{ misses: number }>())?.misses;
+  const sentEvents = async (db: D1) =>
+    (await db.prepare("SELECT id, kind, day, value FROM events WHERE kind LIKE 'remind_sent.%' ORDER BY id").all()).results;
+
+  it('cron: одно письмо и больше никогда; заблокировавшим, недавним и ночным - нет', async () => {
+    if (!Database) return;
+    const db = d1();
+    const env: Env = { BOT_TOKEN: TOKEN, DB: db, APP_URL: 'https://shop.example/' };
+    await silent(db, 21, { level: 4 }); // Универмаг
+    await silent(db, 22); // не дошёл до отчёта прогресса
+    await silent(db, 23, { misses: 99 }); // заблокировал бота раньше
+    await silent(db, 24, { idle: 10 }); // молчит меньше 14 дней
+    await silent(db, 25, { tz: 600, level: 1, lang: 'en' }); // Владивосток: 19:00
+    await silent(db, 26, { tz: -300 }); // Нью-Йорк: 04:00 - ночь
+    await silent(db, 27); // заблокирует сейчас
+    blocked.add(27);
+    calls = [];
+    expect(await sendReminders(env, dec1)).toBe(3);
+    expect(calls.filter((c) => c.method === 'sendPhoto').map((c) => c.body.chat_id).sort()).toEqual([21, 22, 25, 27]);
+    const to = (id: number) => text(calls.find((c) => c.body.chat_id === id)!);
+    expect(to(21)).toContain('Открытка на 1 декабря');
+    expect(to(21)).toContain('На «Универмаге» одежда, фургон и двор теперь работают сами');
+    expect(to(22)).not.toContain('Универмаг');
+    expect(to(25)).toContain('Snow Maiden');
+    expect(to(25)).not.toContain('Department store');
+    // Картинка Снегурочки и кнопка игры - как у обычных напоминаний.
+    const photo = calls.find((c) => c.body.chat_id === 21)!;
+    expect(photo.body.photo).toBe('https://shop.example/promo/remind_snegurochka.png');
+    expect(photo.body.reply_markup).toEqual({ inline_keyboard: [[{ text: '▶ Играть', web_app: { url: 'https://shop.example/' } }]] });
+    expect([await misses(db, 21), await misses(db, 22), await misses(db, 25)]).toEqual([WINBACK_DONE, WINBACK_DONE, WINBACK_DONE]);
+    expect([await misses(db, 23), await misses(db, 24), await misses(db, 26), await misses(db, 27)]).toEqual([99, 3, 3, 99]);
+    expect(await sentEvents(db)).toEqual([
+      { id: 21, kind: 'remind_sent.winback', day: 9, value: 4 },
+      { id: 22, kind: 'remind_sent.winback', day: 9, value: 4 },
+      { id: 25, kind: 'remind_sent.winback', day: 9, value: 4 },
+    ]);
+    // Через час и назавтра - уже не пишем; Нью-Йорк получит своё днём по своему времени, тоже один раз.
+    calls = [];
+    expect(await sendReminders(env, dec1 + 3600_000)).toBe(0);
+    expect(await sendReminders(env, dec1 + 7 * 3600_000)).toBe(1);
+    expect(calls.map((c) => c.body.chat_id)).toEqual([26]);
+    calls = [];
+    expect(await sendReminders(env, dec1 + 8 * 3600_000)).toBe(0);
+    expect(await sendReminders(env, dec1 + DAY)).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('cron пропустил 1 декабря - письмо уходит 3-го, но не 4-го; и никогда вне декабря', async () => {
+    if (!Database) return;
+    const db = d1();
+    const env: Env = { BOT_TOKEN: TOKEN, DB: db };
+    await silent(db, 31);
+    await silent(db, 32);
+    calls = [];
+    expect(await sendReminders(env, dec1 - 30 * DAY)).toBe(0); // 1 ноября
+    expect(await sendReminders(env, dec1 + 3 * DAY)).toBe(0); // 4 декабря - поздно
+    expect(await misses(db, 31)).toBe(3);
+    expect(await sendReminders(env, dec1 + 2 * DAY)).toBe(2); // 3 декабря - ещё можно
+    expect(text(calls[0])).toContain('Открытка на 3 декабря');
+    expect(await misses(db, 31)).toBe(WINBACK_DONE);
+  });
+
+  it('обычные напоминания тоже считаются: remind_sent.<повод> с номером подряд; вернулся - remind_back.winback', async () => {
+    if (!Database) return;
+    const db = d1();
+    const env: Env = { BOT_TOKEN: TOKEN, DB: db };
+    await socialPing(await ping(41, { tz: 180, hooks: { sonya: 1, day: 6 } }), env);
+    await db.prepare('UPDATE players SET last_seen = ?, misses = 1, reminded_at = ? WHERE id = 41').bind(dec1 - 2 * DAY, dec1 - DAY - 3600_000).run();
+    await silent(db, 42);
+    expect(await sendReminders(env, dec1)).toBe(2);
+    expect(await sentEvents(db)).toEqual([
+      { id: 41, kind: 'remind_sent.sonya', day: 6, value: 2 },
+      { id: 42, kind: 'remind_sent.winback', day: 9, value: 4 },
+    ]);
+    // Письмо вернуло игрока: событие с поводом winback, бот снова пишет как обычно (misses = 0).
+    await socialPing(await ping(42), env);
+    expect(await db.prepare("SELECT kind FROM events WHERE id = 42 AND kind LIKE 'remind_back.%'").first()).toEqual({ kind: 'remind_back.winback' });
+    expect(await misses(db, 42)).toBe(0);
   });
 });

@@ -11,8 +11,7 @@ import type { Hooks } from '../game/comeback';
 import { tzOffset } from './live';
 import { canShareMessage, openTelegramLink, requestWriteAccess, shareMessage, startParam, telegramInitData, telegramUserId } from './telegram';
 
-/** Награда за друга, который начал играть, и подарок самому другу. */
-export const INVITE_REWARD = 500;
+/** Подарок другу, который пришёл по приглашению. Награда тому, кто пригласил, - game/invite.ts. */
 export const WELCOME_GIFT = 300;
 
 export interface SocialInfo {
