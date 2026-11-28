@@ -39,7 +39,7 @@ export interface OnbState {
   /** Первая выручка новичка нового начала: монета в рамке на стене зала (firstday.ts, firstCoin). */
   firstCoin?: number;
   /** Мечта сбылась: в какой день и какую полку поставил (firstday.ts, buyShelfDream и dreamLead). */
-  dream?: { day: number; kind: Category };
+  dream?: { day: number; kind: Category; gift?: number };
 }
 
 /**

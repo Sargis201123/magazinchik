@@ -1341,6 +1341,7 @@ export const uz: Record<TextKey, string> = {
   "tut.dreamStock": "Orzuing ushaldi, nevaram! Endi unga tovar qoʻy - «Xarid»ni och.",
   "tut.dreamOpen": "Qanday chiroyli! Doʻkonni och - xaridorlar ham koʻrsin.",
   "tut.dreamLater": "Qanday chiroyli! Unga tovarni ertangi xarid bilan qoʻyasan, hozir esa doʻkonni och!",
+  "tut.dreamGift": "Qanday chiroyli! Yangi joy muborak deb ichiga ozgina tovar qoʻydim - ochaver!",
   "tut.dreamBye": "Qanday chiroyli, nevaram! Endi oʻzing - men yoningdaman, 🏆 da.",
   "tut.skip": "Darsni oʻtkazish",
   "tut.skipAsk": "Oʻtkazaymi?",

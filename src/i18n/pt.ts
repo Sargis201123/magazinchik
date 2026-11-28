@@ -1342,6 +1342,7 @@ export const pt: Record<TextKey, string> = {
   "tut.dreamStock": "Seu sonho se realizou, meu bem! Agora encha de mercadoria - abra «Compras».",
   "tut.dreamOpen": "Que lindo! Abra a loja - que os clientes admirem.",
   "tut.dreamLater": "Que lindo! Você abastece amanhã, nas compras da manhã - agora abra a loja!",
+  "tut.dreamGift": "Que lindo! Coloquei um pouco de mercadoria de presente de estreia - pode abrir!",
   "tut.dreamBye": "Que lindo, meu bem! Daqui pra frente é com você - e eu fico pertinho, no 🏆.",
   "tut.skip": "Pular aulas",
   "tut.skipAsk": "Pular?",

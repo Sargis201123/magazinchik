@@ -1345,6 +1345,7 @@ export const en: Record<TextKey, string> = {
   "tut.dreamStock": "Your dream came true, sweetie! Now stock it up - open “Buy”.",
   "tut.dreamOpen": "How lovely! Open up - let the customers admire it.",
   "tut.dreamLater": "How lovely! You'll stock it with tomorrow's shopping - now open up!",
+  "tut.dreamGift": "How lovely! I put a little stock in it as a housewarming gift - open up!",
   "tut.dreamBye": "How lovely, sweetie! Over to you - I'm right here under 🏆.",
   "tut.skip": "Skip tutorial",
   "tut.skipAsk": "Skip it?",

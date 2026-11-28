@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newGame, SHELF_KINDS, shelfCapacity, warehouseCapacity, type StoreState } from '../src/game/economy';
 import { openTabs, startCohort } from '../src/game/onboarding';
-import { buyShelfDream, dreamEmpty, dreamGoal, dreamToday, isDreamBuy, QUIET_DAYS } from '../src/game/firstday';
+import { buyShelfDream, DREAM_GIFT, dreamEmpty, dreamGift, dreamGifted, dreamGoal, dreamToday, isDreamBuy, QUIET_DAYS } from '../src/game/firstday';
 import { dreamLead, dreamStockable, dreamTeaser, formatText } from '../src/game/nudge';
 import { restockPlan } from '../src/game/restock';
 import { priceFor } from '../src/game/suppliers';
@@ -114,6 +114,28 @@ describe('бабушка ведёт к мечте', () => {
     expect(dreamStockable(full)).toBe(false);
     // Назавтра - уже не ведёт.
     expect(dreamLead({ ...bought, day: 3, tut: { step: 'hall' } })).toBeNull();
+  });
+
+  it('склад забит, закупка мечту не наполнит - бабушка кладёт товар на новоселье, один раз', () => {
+    const bought = buyShelfDream(morning(2, 1000), 'dairy')!.state;
+    const units = (n: number) => Array.from({ length: n }, () => ({ age: 0 }));
+    const full: StoreState = {
+      ...bought,
+      shelves: bought.shelves.map((sh) => (sh.kind === 'bakery' ? { ...sh, items: { bread: units(shelfCapacity(sh)) } } : sh.kind === 'produce' ? { ...sh, items: { potatoes: units(shelfCapacity(sh)) } } : sh)),
+      warehouse: { potatoes: units(warehouseCapacity(bought)) },
+    };
+    expect(dreamStockable(full)).toBe(false);
+    const gifted = dreamGift(full);
+    const dream = gifted.shelves.at(-1)!;
+    expect(Object.values(dream.items).flat()).toHaveLength(DREAM_GIFT);
+    expect(dreamEmpty(gifted)).toBe(false);
+    expect(dreamGifted(gifted)).toBe(true);
+    expect(gifted.onb?.dream?.gift).toBe(DREAM_GIFT);
+    // Второй раз не дарит; не мечта, другой день или полка с товаром - тоже.
+    expect(dreamGift(gifted)).toBe(gifted);
+    expect(dreamGift({ ...full, day: 3 })).toEqual({ ...full, day: 3 });
+    expect(dreamGift(morning(2, 1000))).toEqual(morning(2, 1000));
+    expect(dreamGifted({ ...gifted, day: 3 })).toBe(false);
   });
 });
 

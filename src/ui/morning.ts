@@ -1,4 +1,4 @@
-import { buyShelfDream, dreamEmpty, dreamToday, quietDays, warmKey } from '../game/firstday';
+import { buyShelfDream, dreamEmpty, dreamGift, dreamGifted, dreamToday, quietDays, warmKey } from '../game/firstday';
 import { momentCount } from '../game/moments';
 import { getLang, memberName, t } from '../i18n';
 import { pluralForm } from '../i18n/plural';
@@ -1198,7 +1198,7 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       target = openButton;
       // Мечта сбылась сегодня - бабушка радуется ей, а не просто «открывай»; пустая (закупка сегодня не наполнит:
       // склад забит утренней закупкой) - товар в неё «завтрашней закупкой».
-      key = dreamEmpty(state) ? 'tut.dreamLater' : dreamToday(state) ? 'tut.dreamOpen' : 'tut.open';
+      key = dreamEmpty(state) ? 'tut.dreamLater' : dreamGifted(state) ? 'tut.dreamGift' : dreamToday(state) ? 'tut.dreamOpen' : 'tut.open';
     }
     // «Зал» мог открыться ещё вчера (накопил на мечту, onboarding.ts) — тогда звать в него заново незачем.
     else if (!target && tab !== 'hall' && tabNew(state, 'hall')) {
@@ -1750,11 +1750,12 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       flushSoon();
       dreamStamp(t(SHELF_KINDS[kind].nameKey));
     }
-    update(bought.state, 'success');
+    // Сегодняшняя закупка мечту не наполнит (склад забит) - бабушка кладёт в неё немного товара на новоселье.
+    update(bought.dream && !dreamStockable(bought.state) ? dreamGift(bought.state) : bought.state, 'success');
     // Обучения нет (пропущено, кончилось) - бабушка всё равно радуется, одной строчкой: положить в неё товар
     // (закупка сегодня наполнит), «завтрашней закупкой» (склад забит) или просто «красота».
     const now = getState();
-    if (bought.dream && !tutAt(now, 'morning')) coach?.note(t(dreamStockable(now) ? 'tut.dreamStock' : dreamEmpty(now) ? 'tut.dreamLater' : 'tut.dreamOpen'), 4500);
+    if (bought.dream && !tutAt(now, 'morning')) coach?.note(t(dreamStockable(now) ? 'tut.dreamStock' : dreamEmpty(now) ? 'tut.dreamLater' : dreamGifted(now) ? 'tut.dreamGift' : 'tut.dreamOpen'), 4500);
   };
 
   /** «Зал»: склад одной карточкой, полки — сеткой (нажать — подробности), покупка новых полок. */

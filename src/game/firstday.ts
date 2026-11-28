@@ -5,7 +5,7 @@
 // Всё — только для нового начала (onboarding === 'play'): старые сохранения и прежнее начало идут как раньше.
 
 import type { TextKey } from '../i18n/ru';
-import { buyShelf, newGame, nextStoreLevel, onShelves, PRODUCT_IDS, PRODUCTS, sellableProducts, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, warehouseOf, type Category, type ProductId, type StoreState } from './economy';
+import { buyShelf, newGame, nextStoreLevel, shelfCapacity, onShelves, PRODUCT_IDS, PRODUCTS, sellableProducts, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, warehouseOf, type Category, type ProductId, type StoreState } from './economy';
 import { decorItem, type DecorId } from './decor';
 import { dreamShelf, markOnb, onbDone, playDayOne, startCohort } from './onboarding';
 import type { Goal } from './nudge';
@@ -199,6 +199,28 @@ export function dreamEmpty(s: StoreState): boolean {
   const goods = sellableProducts(s).filter((id) => PRODUCTS[id].category === dream.kind);
   return goods.length > 0 && goods.every((id) => onShelves(s, id) + warehouseOf(s, id) === 0);
 }
+
+/** Сколько штук бабушка кладёт на новоселье в пустую мечту. */
+export const DREAM_GIFT = 4;
+
+/**
+ * Мечта сбылась, а сегодняшняя закупка её не наполнит (склад забит утренней закупкой, nudge.ts dreamStockable):
+ * бабушка на новоселье кладёт немного товара прямо на новую полку, чтобы мечта не стояла пустой весь день.
+ * Один раз: отметка gift в onb.dream.
+ */
+export function dreamGift(s: StoreState): StoreState {
+  const dream = s.onb?.dream;
+  if (!dream || dream.gift || !dreamEmpty(s)) return s;
+  const pid = sellableProducts(s).find((id) => PRODUCTS[id].category === dream.kind);
+  const index = s.shelves.findIndex((sh) => sh.kind === dream.kind && Object.values(sh.items).every((u) => !u?.length));
+  if (!pid || index < 0) return s;
+  const n = Math.min(DREAM_GIFT, shelfCapacity(s.shelves[index]));
+  const shelves = s.shelves.map((sh, i) => (i === index ? { ...sh, items: { ...sh.items, [pid]: Array.from({ length: n }, () => ({ age: 0 })) } } : sh));
+  return { ...s, shelves, onb: { ...s.onb!, dream: { ...dream, gift: n } } };
+}
+
+/** Бабушка сегодня положила товар в мечту (dreamGift). */
+export const dreamGifted = (s: StoreState): boolean => dreamToday(s) && Boolean(s.onb?.dream?.gift);
 
 /** Тёплая версия реплики о долге во втором утре (бабушкина семейная история, без давления). */
 export const WARM_LINES: Partial<Record<TextKey, TextKey>> = {

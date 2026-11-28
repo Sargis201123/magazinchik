@@ -1329,6 +1329,7 @@ export const tr: Record<TextKey, string> = {
   "tut.dreamStock": "Hayalin gerçek oldu, yavrum! Şimdi içine mal koy - “Alım”ı aç.",
   "tut.dreamOpen": "Ne güzel oldu! Dükkânı aç - müşteriler de görsün.",
   "tut.dreamLater": "Ne güzel oldu! İçine malı yarınki alımda koyarsın, şimdi dükkânı aç!",
+  "tut.dreamGift": "Ne güzel! Yeni dolabına hediye olarak biraz mal koydum - aç bakalım!",
   "tut.dreamBye": "Ne güzel oldu, yavrum! Gerisi sende - ben hemen burada, 🏆 altındayım.",
   "tut.skip": "Eğitimi geç",
   "tut.skipAsk": "Geçilsin mi?",

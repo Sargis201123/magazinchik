@@ -1329,6 +1329,7 @@ export const es: Record<TextKey, string> = {
   "tut.dreamStock": "¡Tu sueño se cumplió, cariño! Ahora llénalo de género: abre “Compra”.",
   "tut.dreamOpen": "¡Qué bonito! Abre la tienda: que los clientes lo admiren.",
   "tut.dreamLater": "¡Qué bonito! Lo llenarás con la compra de mañana; ahora, ¡abre la tienda!",
+  "tut.dreamGift": "¡Qué bonito! Te puse un poco de género de regalo de estreno - ¡abre!",
   "tut.dreamBye": "¡Qué bonito, cariño! Ahora sigues tú, y yo estoy cerca, en 🏆.",
   "tut.skip": "Saltar tutorial",
   "tut.skipAsk": "¿Saltar?",
