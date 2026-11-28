@@ -11,7 +11,7 @@ import { seasonFor } from './endless';
 import { weekFor, WEEKS } from './weeks';
 import { holidayFor } from './calendar';
 import { weatherFor, WEATHER_EFFECTS } from './weather';
-import { dreamInReach, dreamShelf, onbDone, openTabs, tabOpen } from './onboarding';
+import { dreamShelf, onbDone, openTabs, tabOpen } from './onboarding';
 import { dreamEmpty, dreamGoal, quietDays } from './firstday';
 import { restockPlan } from './restock';
 import { priceFor } from './suppliers';
@@ -208,16 +208,26 @@ export function dreamStockable(s: StoreState): boolean {
 }
 
 /**
+ * На мечту хватит и после «Закупить нужное». Во 2-е утро бабушка ведёт к мечте уже после закупки (план пуст), а в 3-е
+ * закупки до мечты ещё не было: без этой проверки мечта съедала деньги на товар для тех полок, что уже стоят
+ * (утро 3-го дня с 400-600 монетами: после мечты закупка брала молоко и 1 хлеб вместо хлеба и картошки, 28.11).
+ */
+function dreamAfterRestock(s: StoreState): boolean {
+  const kind = dreamShelf(s);
+  return kind !== null && s.money - restockPlan(s, priceFor(s), guestsToday(s)).total >= SHELF_KINDS[kind].price;
+}
+
+/**
  * Бабушка ведёт к мечте во 2-е и 3-е утро, пока идёт её обучение, - после «Закупить нужное» (шаг «Открыть»
- * во 2-е утро, «Зал» - в 3-е). buy - на мечту хватает и вкладка «Зал» открыта: стрелка на вкладку, потом на кнопку
- * полки; stock - мечту поставили сегодня, она пустая, а закупка её наполнит: стрелка на «Закупить нужное». null - как
- * раньше: денег не хватает, обучение пропущено, кончилось или идёт повтором из профиля, мечта уже стоит.
+ * во 2-е утро, «Зал» - в 3-е). buy - на мечту хватает и после закупки и вкладка «Зал» открыта: стрелка на вкладку,
+ * потом на кнопку полки; stock - мечту поставили сегодня, она пустая, а закупка её наполнит: стрелка на «Закупить
+ * нужное». null - как раньше: денег не хватает, обучение пропущено, кончилось или идёт повтором из профиля, мечта уже стоит.
  */
 export function dreamLead(s: StoreState): DreamLead | null {
   const step = s.tut?.replay ? null : tutStep(s);
   if (!quietDays(s) || s.day < 2 || (step !== 'open' && step !== 'hall')) return null;
   if (s.onb?.dream) return dreamStockable(s) ? 'stock' : null;
-  return !onbDone(s, 'dream') && tabOpen(s, 'hall') && dreamInReach(s) ? 'buy' : null;
+  return !onbDone(s, 'dream') && tabOpen(s, 'hall') && dreamAfterRestock(s) ? 'buy' : null;
 }
 
 /**
@@ -225,11 +235,8 @@ export function dreamLead(s: StoreState): DreamLead | null {
  * мечту» (утром бабушка к ней и ведёт, dreamLead выше). s - уже утро 2-го дня (после ночи).
  */
 export function dreamTeaser(s: StoreState): Teaser | null {
-  if (!quietDays(s) || s.day !== 2) return null;
-  const kind = dreamShelf(s);
-  if (!kind) return null;
-  const restock = restockPlan(s, priceFor(s), guestsToday(s)).total;
-  return s.money - restock >= SHELF_KINDS[kind].price ? { key: 'teaser.dream', params: { name: SHELF_KINDS[kind].nameKey } } : null;
+  if (!quietDays(s) || s.day !== 2 || !dreamAfterRestock(s)) return null;
+  return { key: 'teaser.dream', params: { name: SHELF_KINDS[dreamShelf(s)!].nameKey } };
 }
 
 /** Параметры, которые сами — ключи текста (название помещения, главы, погоды), переводятся при показе. */

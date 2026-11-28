@@ -70,6 +70,16 @@ describe('бабушка ведёт к мечте', () => {
     expect(dreamLead(morning(QUIET_DAYS + 1, 1000, 'hall'))).toBeNull();
   });
 
+  it('3-е утро до закупки: мечта не съедает деньги на товар - ведёт, только если хватит на то и другое', () => {
+    // Полки к утру пустые: закупки ещё не было, «Закупить нужное» потратит своё.
+    const base = morning(3, 0, 'hall');
+    const s: StoreState = { ...base, shelves: base.shelves.map((sh) => ({ ...sh, items: {} })), warehouse: {} };
+    const restock = restockPlan({ ...s, money: 5000 }, priceFor(s), guestsToday(s)).total;
+    expect(restock).toBeGreaterThan(0);
+    expect(dreamLead({ ...s, money: PRICE + restock - 40 })).toBeNull();
+    expect(dreamLead({ ...s, money: PRICE + restock })).toBe('buy');
+  });
+
   it('обучение пропущено, кончилось или идёт повтором из профиля - не ведёт', () => {
     const s = morning(2, 1000);
     expect(dreamLead(tutSkip(s))).toBeNull();
