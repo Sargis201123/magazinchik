@@ -3,7 +3,7 @@
 // глава сюжета, помещения, испытания недели, ярмарка, сезоны, праздники, погода.
 
 import type { TextKey } from '../i18n/ru';
-import { nextStoreLevel, START_DEBT, type StoreState } from './economy';
+import { nextStoreLevel, PRODUCTS, SHELF_KINDS, START_DEBT, type StoreState } from './economy';
 import { CHAPTERS } from './story';
 import { arcTeaser } from './arcs';
 import { isFairDay } from './fair';
@@ -11,8 +11,12 @@ import { seasonFor } from './endless';
 import { weekFor, WEEKS } from './weeks';
 import { holidayFor } from './calendar';
 import { weatherFor, WEATHER_EFFECTS } from './weather';
-import { openTabs } from './onboarding';
-import { dreamGoal, quietDays } from './firstday';
+import { dreamShelf, onbDone, openTabs, tabOpen } from './onboarding';
+import { dreamEmpty, dreamGoal, quietDays } from './firstday';
+import { restockPlan } from './restock';
+import { priceFor } from './suppliers';
+import { guestsToday } from './day';
+import { tutStep } from './tutorial';
 
 type Params = Record<string, number | string>;
 
@@ -24,6 +28,8 @@ export interface Goal {
   params: Params;
   progress: number;
   next: TextKey;
+  /** Цель уже по карману: вместо полоски - призыв (мечта: «купи утром», firstday.ts). */
+  call?: boolean;
 }
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
@@ -184,6 +190,53 @@ export function tomorrowTeaser(s: StoreState): Teaser {
   if (tab) return { key: 'teaser.tab', params: { tab: `tab.${tab}` } };
   const weather = weatherFor(day);
   return { key: weather === 'clear' ? 'teaser.clear' : 'teaser.weather', params: { icon: WEATHER_EFFECTS[weather].icon, name: `weather.name.${weather}` } };
+}
+
+// ---------- Мечта на 2-е утро (28.11) ----------
+// Здесь, а не в firstday.ts: нужен план «Закупить нужное» (restock.ts), а он через day.ts сам тянет firstday.ts.
+
+/** Куда бабушка ведёт к мечте: buy - к кнопке самой полки во «Зале», stock - положить в новую полку товар. */
+export type DreamLead = 'buy' | 'stock';
+
+/**
+ * Мечта сегодня поставлена и пуста (firstday.ts dreamEmpty), а «Закупить нужное» её товар правда купит: хватает
+ * денег и места. Склад после утренней закупки забит - не купит (покупка идёт через склад), и звать незачем.
+ */
+export function dreamStockable(s: StoreState): boolean {
+  const kind = s.onb?.dream?.kind;
+  return Boolean(kind) && dreamEmpty(s) && restockPlan(s, priceFor(s), guestsToday(s)).lines.some((l) => PRODUCTS[l.pid].category === kind);
+}
+
+/**
+ * На мечту хватит и после «Закупить нужное». Во 2-е утро бабушка ведёт к мечте уже после закупки (план пуст), а в 3-е
+ * закупки до мечты ещё не было: без этой проверки мечта съедала деньги на товар для тех полок, что уже стоят
+ * (утро 3-го дня с 400-600 монетами: после мечты закупка брала молоко и 1 хлеб вместо хлеба и картошки, 28.11).
+ */
+function dreamAfterRestock(s: StoreState): boolean {
+  const kind = dreamShelf(s);
+  return kind !== null && s.money - restockPlan(s, priceFor(s), guestsToday(s)).total >= SHELF_KINDS[kind].price;
+}
+
+/**
+ * Бабушка ведёт к мечте во 2-е и 3-е утро, пока идёт её обучение, - после «Закупить нужное» (шаг «Открыть»
+ * во 2-е утро, «Зал» - в 3-е). buy - на мечту хватает и после закупки и вкладка «Зал» открыта: стрелка на вкладку,
+ * потом на кнопку полки; stock - мечту поставили сегодня, она пустая, а закупка её наполнит: стрелка на «Закупить
+ * нужное». null - как раньше: денег не хватает, обучение пропущено, кончилось или идёт повтором из профиля, мечта уже стоит.
+ */
+export function dreamLead(s: StoreState): DreamLead | null {
+  const step = s.tut?.replay ? null : tutStep(s);
+  if (!quietDays(s) || s.day < 2 || (step !== 'open' && step !== 'hall')) return null;
+  if (s.onb?.dream) return dreamStockable(s) ? 'stock' : null;
+  return !onbDone(s, 'dream') && tabOpen(s, 'hall') && dreamAfterRestock(s) ? 'buy' : null;
+}
+
+/**
+ * Итоги 1-го дня новичка: на мечту хватит и после утренней «Закупить нужное» - строка «утром поставишь свою
+ * мечту» (утром бабушка к ней и ведёт, dreamLead выше). s - уже утро 2-го дня (после ночи).
+ */
+export function dreamTeaser(s: StoreState): Teaser | null {
+  if (!quietDays(s) || s.day !== 2 || !dreamAfterRestock(s)) return null;
+  return { key: 'teaser.dream', params: { name: SHELF_KINDS[dreamShelf(s)!].nameKey } };
 }
 
 /** Параметры, которые сами — ключи текста (название помещения, главы, погоды), переводятся при показе. */

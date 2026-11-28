@@ -5,7 +5,7 @@
 // Всё — только для нового начала (onboarding === 'play'): старые сохранения и прежнее начало идут как раньше.
 
 import type { TextKey } from '../i18n/ru';
-import { newGame, nextStoreLevel, onShelves, PRODUCT_IDS, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, type ProductId, type StoreState } from './economy';
+import { buyShelf, newGame, nextStoreLevel, onShelves, PRODUCT_IDS, PRODUCTS, sellableProducts, SHELF_KINDS, shelveAll, warehouseCapacity, warehouseCount, warehouseOf, type Category, type ProductId, type StoreState } from './economy';
 import { decorItem, type DecorId } from './decor';
 import { dreamShelf, markOnb, onbDone, playDayOne, startCohort } from './onboarding';
 import type { Goal } from './nudge';
@@ -150,6 +150,8 @@ export function dreamGoal(s: StoreState): Goal | null {
       params: { name: SHELF_KINDS[kind].nameKey, n: Math.min(s.money, cost), cost },
       progress: clamp01(s.money / cost),
       next: s.money >= cost ? 'goal.next.dreamReady' : 'goal.next.dream',
+      // Полная полоска ничего не говорит, а призыв «купи утром» с ней не влезал в 390 px (28.11).
+      call: s.money >= cost,
     };
   }
   const next = nextStoreLevel(s);
@@ -162,6 +164,40 @@ export function dreamGoal(s: StoreState): Goal | null {
     progress: clamp01(s.money / next.cost),
     next: 'goal.next.dreamGrow',
   };
+}
+
+// ---------- Мечта сбылась: 2-е и 3-е утро (28.11) ----------
+
+/**
+ * Новичок покупает полку kind - и это его мечта: та, что сейчас стоит целью на экране (тихие дни), и она
+ * ещё не сбывалась. После тихих дней цель на экране - глава, и покупка полки праздником уже не встречается.
+ */
+export const isDreamBuy = (s: StoreState, kind: Category): boolean => quietDays(s) && !onbDone(s, 'dream') && dreamShelf(s) === kind;
+
+/**
+ * Купить полку. Мечта новичка - ещё и шаг 'dream' с днём и видом полки (dream: true - праздник «Мечта сбылась!»
+ * и событие onb_dream). null - купить нельзя: нет места, денег или отдел закрыт.
+ */
+export function buyShelfDream(s: StoreState, kind: Category): { state: StoreState; dream: boolean } | null {
+  const bought = buyShelf(s, kind);
+  if (!bought) return null;
+  if (!isDreamBuy(s, kind)) return { state: bought, dream: false };
+  const marked = markOnb(bought, 'dream');
+  return { state: { ...marked, onb: { ...marked.onb, done: marked.onb?.done ?? [], dream: { day: s.day, kind } } }, dream: true };
+}
+
+/** Мечта сбылась сегодня: бабушка радуется ей, а не просто зовёт открывать (ui/morning.ts). */
+export const dreamToday = (s: StoreState): boolean => s.onb?.dream?.day === s.day;
+
+/**
+ * Мечта сбылась сегодня, а стоит пустая: её товара нет ни на полках, ни на складе. Бабушка зовёт наполнить её
+ * («Закупить нужное», nudge.ts dreamLead) или, если закупка не может (склад забит, денег нет), - «завтрашней закупкой».
+ */
+export function dreamEmpty(s: StoreState): boolean {
+  const dream = s.onb?.dream;
+  if (!dream || dream.day !== s.day) return false;
+  const goods = sellableProducts(s).filter((id) => PRODUCTS[id].category === dream.kind);
+  return goods.length > 0 && goods.every((id) => onShelves(s, id) + warehouseOf(s, id) === 0);
 }
 
 /** Тёплая версия реплики о долге во втором утре (бабушкина семейная история, без давления). */

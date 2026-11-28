@@ -13,6 +13,7 @@ import { png } from '../platform/assets';
 import { haptic } from '../platform/telegram';
 import { button, el, injectStyles, openModal, pixelize, UI_FONT } from './dom';
 import { stamp } from './hud';
+import { confetti } from './league';
 
 const css = `
 /* Облачко бабушки в зале: портрет, имя и реплика; хвостик показывает на неё саму. Бабушка стоит
@@ -56,6 +57,8 @@ const css = `
 .ui-onb-stamp.gone { opacity: 0; transform: translateY(-14px); }
 .ui-onb-stamp .ui-stamp { padding: 5px 16px 6px; font-size: 11px; }
 .ui-onb-stamp .ui-stamp b { font-size: 26px; }
+/* Длинная надпись («Арман орындалды!», «Hayal gerçek oldu!») мельче: в миг вспышки (×1,3) она не вылезает за 390 px. */
+.ui-onb-stamp.long .ui-stamp b { font-size: 22px; }
 .ui-onb-stamp .ui-stamp span { font-size: 15px; max-width: none; }
 @media (prefers-reduced-motion: reduce) { .ui-say, .ui-say.inline, .ui-tab.ui-tab-new { animation: none; } }
 /* Бабушкин подарок после первого дня: вещь крупно, под ней — её слова. */
@@ -204,16 +207,29 @@ export class SayBubble {
   }
 }
 
-/** «Первая выручка!» — печать над залом: с размаху, с искрами, через пару секунд тает. */
-export function firstSaleStamp(total: number): void {
+/** Печать над залом или окном: с размаху, с искрами, через пару секунд тает. */
+function onbStamp(big: string, note: string): void {
   styles();
   const calm = liteMode() || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wrap = el('div', 'ui-onb-stamp');
-  wrap.append(stamp('gold', t('onb.stampTop'), t('onb.stamp'), `+${total} 💰`, 0, 0, !calm));
+  const wrap = el('div', `ui-onb-stamp${big.length > 14 ? ' long' : ''}`);
+  wrap.append(stamp('gold', t('onb.stampTop'), big, note, 0, 0, !calm));
   pixelize(wrap);
   document.body.append(wrap);
   setTimeout(() => wrap.classList.add('gone'), 2600);
   setTimeout(() => wrap.remove(), 3200);
+}
+
+/** «Первая выручка!» - печать над залом. */
+export function firstSaleStamp(total: number): void {
+  onbStamp(t('onb.stamp'), `+${total} 💰`);
+}
+
+/** «Мечта сбылась!» (утро, полка-мечта новичка, game/firstday.ts buyShelfDream): та же печать, фанфары и конфетти. */
+export function dreamStamp(name: string): void {
+  sound.fanfare();
+  haptic.success();
+  onbStamp(t('onb.dreamStamp'), `✨ ${name}`);
+  confetti();
 }
 
 /** Реплика героя внутри окна: портрет, имя и слова — как у бабушки в карточке подарка. */

@@ -25,7 +25,7 @@ function refreshSoon(): void {
 }
 
 /** Конфетти поверх окна — в облегчённом режиме и при «меньше движения» без него, только всплывашка. */
-function confetti(): void {
+export function confetti(): void {
   if (liteMode() || typeof document === 'undefined' || !document.body.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const layer = el('div');
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden';
