@@ -134,7 +134,7 @@ describe('повар', () => {
     expect(roleOpen({ ...at(), upgrades: [] }, 'cook')).toBe(false);
     expect(roleOpen(at(), 'cook')).toBe(true);
     // В супермаркете — три кассы, в универмаге — четыре, в гипермаркете — пять: все должности с поваром помещаются.
-    // Второй грузчик (28.11) — с универмага: в супермаркете его места нет.
+    // Второй грузчик (28.11) - с универмага: в супермаркете его места нет.
     expect(STAFF_LIMIT[3]).toBeGreaterThanOrEqual(STAFF_ROLE_IDS.filter((r) => r !== 'cashier4' && r !== 'cashier5' && r !== 'loader2').length);
     expect(STAFF_LIMIT[4]).toBeGreaterThanOrEqual(STAFF_ROLE_IDS.filter((r) => r !== 'cashier5').length);
     expect(STAFF_LIMIT[5]).toBeGreaterThanOrEqual(STAFF_ROLE_IDS.length);
