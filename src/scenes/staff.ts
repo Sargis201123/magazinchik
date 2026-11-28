@@ -97,8 +97,9 @@ export async function doChore(scene: StoreScene, steps: ChoreStep[], kind: 'rest
     if (step.ms) await scene.wait(step.ms);
     if (id !== scene.choreId) return;
     step.action?.();
-    // Касса ждёт: дальше дело не идёт, если его уже можно оставить (коробка на полке) - к кассе.
-    if (scene.serveQueued && step.canLeave?.()) break;
+    // Касса ждёт: дальше дело не идёт, если его уже можно оставить (коробка на полке) - к кассе. Ждавший ушёл,
+    // а других у кассы нет - ходки не бросаем: пробьёт, кто подойдёт, когда вернётся.
+    if (scene.serveQueued && step.canLeave?.() && scene.ownerRegister()) break;
   }
   await returnSeller(scene);
 }
@@ -202,19 +203,14 @@ export function restockIfQueued(scene: StoreScene): void {
   if (scene.restockQueued < 0 || scene.sellerBusy || scene.ownerScanning()) return;
   const index = scene.restockQueued;
   scene.restockQueued = -1;
+  // Ограбление: пробивку оборвали, хозяина согнали в угол - нажатая до этого полка не в счёт, из угла он не уходит.
+  if (scene.siege) return;
   restockShelf(scene, index);
 }
 
 /** Касание полки: продавец идёт на склад, берёт коробку подходящего товара и раскладывает. */
 export function restockShelf(scene: StoreScene, index: number): void {
   if (!scene.running || scene.sellerBusy) return;
-  // Хозяин пробивает покупку: полка - следом, как закончит (раньше касание пропадало молча, а шаг обучения
-  // «Разложи товар» засчитывался - во 2-й день новичок оставался с пустой полкой и без подсветки).
-  if (scene.ownerScanning()) {
-    scene.restockQueued = index;
-    haptic.tap();
-    return;
-  }
   const shelf = scene.state.shelves[index];
   const slot = shelves.spotOf(scene, index);
   if (shelfFree(shelf) === 0) {
@@ -224,6 +220,14 @@ export function restockShelf(scene: StoreScene, index: number): void {
   const available = PRODUCT_IDS.some((id) => canPlace(id, shelf) && (scene.state.warehouse[id] ?? []).some((u) => !u.pending));
   if (!available) {
     scene.popup(slot.x, slot.y - 18, t('popup.warehouseEmpty'), '#ffd0d0');
+    return;
+  }
+  // Хозяин пробивает покупку: полка - следом, как закончит (раньше касание пропадало молча, а шаг обучения
+  // «Разложи товар» засчитывался - во 2-й день новичок оставался с пустой полкой и без подсветки). «Полка полная»
+  // и «На складе пусто» - сразу, в очередь встаёт только то, что есть смысл раскладывать.
+  if (scene.ownerScanning()) {
+    scene.restockQueued = index;
+    haptic.tap();
     return;
   }
   // Одно касание — полка заполняется целиком: продавец ходит на склад, пока есть место и товар.

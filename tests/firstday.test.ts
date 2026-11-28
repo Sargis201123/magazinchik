@@ -191,6 +191,17 @@ describe('закрыл игру посреди первого дня - бабу�
     expect(onbDone(full, 'refill')).toBe(false);
   });
 
+  it('не хватает штуки-другой (сохранение с первой продажи) - подвоз не тратится, остаётся на потом', () => {
+    // Продал 2 картошки и вышел: сохранение с первой продажи, товара почти как в начале.
+    const potatoes = stockOf(start, 'potatoes');
+    const almost = markOnb(markOnb(fresh({ warehouse: { ...start.warehouse, potatoes: (start.warehouse.potatoes ?? []).slice(2) } }), 'open'), 'sale');
+    expect(stockOf(almost, 'potatoes')).toBe(potatoes - 2);
+    expect(dayOneRefill(almost)).toBeNull();
+    expect(onbDone(almost, 'refill')).toBe(false);
+    // Потом товар кончился по-настоящему - подвоз есть.
+    expect(dayOneRefill(sold())).not.toBeNull();
+  });
+
   it('только первый день начавшейся игры нового начала', () => {
     // День ещё не начинался (новая игра, до ленточки) - это не «заново».
     expect(dayOneRefill(fresh({ warehouse: {} }))).toBeNull();

@@ -68,15 +68,26 @@ export const gentleDay = (s: StoreState): boolean => playDayOne(s);
 const stockTotal = (s: StoreState, id: ProductId): number => (s.warehouse[id]?.length ?? 0) + onShelves(s, id);
 
 /**
+ * Подвоз - только если не хватает хотя бы такой доли стартового запаса. Посреди дня игра сохраняется по событиям,
+ * чаще всего - на первой продаже: вернулся - не хватает штуки-другой. Без порога единственный подвоз уходил на 1 штуку
+ * (живой прогон 28.11), а когда товар потом кончался по-настоящему, второго уже не было.
+ */
+const REFILL_MIN_SHARE = 0.25;
+
+/**
  * Новичок закрыл игру посреди первого дня (28.11: из 6 ушедших в 1-й день не вернулся никто): при входе день
  * начинается заново, а склад и полки - как в сохранении, часто уже пустые («0/20»), а закупки в первый день нет -
  * через минуту «Нет товара». Бабушка «подвезла товар»: каждого товара - до стартового запаса новой игры (только
  * если сейчас меньше), бесплатно, сколько влезет на склад, и сразу на полки. Один раз за игру (шаг refill):
- * выйти и зайти ещё раз за товаром нельзя. День ещё не начинался (новая игра) или товара и так хватает - null.
+ * выйти и зайти ещё раз за товаром нельзя. День ещё не начинался (новая игра) или товара и так почти столько же,
+ * сколько в начале (не хватает меньше REFILL_MIN_SHARE), - null, и подвоз остаётся на потом.
  */
 export function dayOneRefill(s: StoreState): { state: StoreState; units: number } | null {
   if (!playDayOne(s) || onbDone(s, 'refill') || !(onbDone(s, 'open') || onbDone(s, 'ribbon'))) return null;
   const start = startCohort(newGame(), 'play');
+  const startUnits = PRODUCT_IDS.reduce((sum, id) => sum + stockTotal(start, id), 0);
+  const missing = PRODUCT_IDS.reduce((sum, id) => sum + Math.max(0, stockTotal(start, id) - stockTotal(s, id)), 0);
+  if (missing < startUnits * REFILL_MIN_SHARE) return null;
   let next = shelveAll(s);
   let units = 0;
   // Склад маленький: что не влезло - на полки, и ещё раз.
