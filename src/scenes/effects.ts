@@ -1,6 +1,7 @@
 // Всплывающее в зале: надписи «+12 ₽» со значками (popup), летящие монетки, серия покупок, облачка и
 // эмоции над головами, искры уборки, звёздная волна и конфетти рекорда, праздник расширения и переезда.
-// Только картинка и звук — счёт денег и решения остаются у сцены и её модулей.
+// Только картинка и звук - счёт денег и решения остаются у сцены и её модулей (после переезда -
+// карточка новоселья «Позвать друга», ui/housewarming.ts).
 
 import type { StoreScene } from './StoreScene';
 import Phaser from 'phaser';
@@ -10,6 +11,7 @@ import { sound } from '../platform/sound';
 import { music } from '../platform/music';
 import { haptic } from '../platform/telegram';
 import { ICON_RE, ICONS, UI_FONT } from '../ui/dom';
+import { canHousewarm, housewarmingCard } from '../ui/housewarming';
 import { ART, FACADE_H, type Popup, LIGHT_DEPTH, SHIRTS, type EmoteKey, randomLook, customerLook, GRANDMA } from './common';
 import * as persons from './persons';
 import * as building from './building';
@@ -90,6 +92,8 @@ export async function celebrateExpansion(scene: StoreScene): Promise<void> {
   pixelFx.burst(scene, 'levelup', scene.layout.w / 2, scene.layout.h / 2 + 30, { fade: 1000 });
   await scene.delay(1600);
   confetti.destroy();
+  // Новоселье: позвать друга посмотреть (ui/housewarming.ts) - пока утро ещё спрятано.
+  if (canHousewarm()) await housewarmingCard(scene.state, t(storeLevel(scene.state).nameKey));
   if (modal) modal.style.visibility = '';
 }
 
@@ -145,6 +149,7 @@ export async function celebrateMove(scene: StoreScene, modal: HTMLElement | null
   await scene.delay(2600);
   // Поздравили — расходятся: тают у входа (зал уже мог перестроиться — тогда их нет).
   for (const person of crowd) if (person.active) scene.tweens.add({ targets: person, alpha: 0, duration: 500, onComplete: () => person.destroy() });
+  if (canHousewarm()) await housewarmingCard(scene.state, t(storeLevel(scene.state).nameKey));
   if (modal) modal.style.visibility = '';
 }
 

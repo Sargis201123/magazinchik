@@ -179,6 +179,10 @@ const css = `
 .ui-curtain-label { font: 800 30px ${UI_FONT}; color: #fee761; background: #2b2233; padding: 10px 22px;
   border: 3px solid #181425; border-radius: 8px; box-shadow: 0 4px 0 #181425; letter-spacing: 1px; }
 .ui-btn.secondary { background: #f2c14e; }
+/* «Поделиться» и «В историю» в итогах дня: первая растягивается, вторая - по своей надписи. */
+.ui-share-row { display: flex; gap: 8px; }
+.ui-share-row > .ui-btn { flex: 1 1 auto; min-width: 0; }
+.ui-share-row > .ui-btn + .ui-btn { flex: none; width: auto; white-space: nowrap; }
 .ui-btn.danger { background: #e43b44; color: #fff; }
 .ui-closed { text-align: center; }
 .ui-closed h2 { justify-content: center; }

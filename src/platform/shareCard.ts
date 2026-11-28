@@ -1,7 +1,11 @@
-// Карточка итогов дня для сторис: картинка 1080×1920 — снимок магазина, выручка, гости, рейтинг
-// и ссылка «сыграй со мной». Сервер (api/_lib/card.ts) хранит её по ссылке: Telegram берёт её
-// для истории; где истории недоступны (компьютер) — окно «Поделиться» с карточкой и кнопкой
-// «Играть», а в старом Telegram бот присылает карточку в чат, чтобы переслать друзьям.
+// Карточка итогов дня: картинка 1080×1920 - снимок магазина, выручка, гости, рейтинг и ссылка
+// «сыграй со мной». Сервер (api/_lib/card.ts) хранит её по ссылке.
+//
+// «Поделиться» (по умолчанию) - другу: окно Telegram с карточкой и кнопкой «▶ Играть» (Telegram 8.0+).
+// Раньше на телефоне с историями карточка уходила только в историю, а там ссылку не нажать: 10 карточек -
+// ни одного новичка; все приглашённые пришли по кнопкам с картой-ссылкой. История - своей кнопкой рядом
+// («В историю», storyChoice). Окна сообщений нет (старый Telegram) - как раньше: история, а без неё бот
+// присылает карточку в чат, чтобы переслать друзьям; вне Telegram - скачать картинку.
 
 import { getLang, t } from '../i18n';
 import { inviteLink, post } from './social';
@@ -116,37 +120,58 @@ function toBase64(canvas: HTMLCanvasElement): string {
 }
 
 export type ShareResult = 'story' | 'message' | 'cancelled' | 'chat' | 'download' | 'failed';
+/** friend - «Поделиться» (другу), story - «В историю». */
+export type ShareMode = 'friend' | 'story';
+
+/** Есть ли отдельная кнопка «В историю»: и окно сообщений, и истории в этом Telegram. */
+export const storyChoice = (): boolean => canShareStory() && canShareMessage();
 
 /**
- * Поделиться итогами: история Telegram; без историй — окно «Поделиться» с карточкой, а если и его
- * нет — карточка в чат с ботом; вне Telegram — скачать.
+ * Карточка этого дня уже на сервере: вторая кнопка («В историю» после «Поделиться» и наоборот) берёт
+ * её же, без новой картинки (сервер принимает карточку не чаще раза в 20 с).
  */
-export async function shareDay(data: CardData, shot: CanvasImageSource | null): Promise<ShareResult> {
+let uploaded: { key: string; url: string; prepared?: string } | null = null;
+const cardKey = (data: CardData): string => `${data.day}:${data.revenue}:${data.served}`;
+
+/**
+ * Поделиться итогами: другу - окно Telegram с карточкой и кнопкой «Играть»; в историю - своей кнопкой.
+ * Нет окна сообщений - история, без неё - карточка в чат с ботом; вне Telegram - скачать.
+ */
+export async function shareDay(data: CardData, shot: CanvasImageSource | null, mode: ShareMode = 'friend'): Promise<ShareResult> {
   await document.fonts?.ready;
   const link = inviteLink();
-  const canvas = drawCard(data, shot, link);
   const initData = telegramInitData();
   if (!initData) {
     const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/jpeg', 0.9);
+    a.href = drawCard(data, shot, link).toDataURL('image/jpeg', 0.9);
     a.download = `magazinchik-day-${data.day}.jpg`;
     a.click();
     return 'download';
   }
-  const image = toBase64(canvas);
-  if (!image) return 'failed';
   const text = t('share.story', { link });
-  const story = canShareStory();
-  // Окно «Поделиться» готовит сервер; не выйдет у него — сам пришлёт карточку в чат (send).
-  const share = !story && canShareMessage();
-  const res = await post<{ url?: string; sent?: boolean; prepared?: string }>('/api/card', {
-    initData,
-    image,
-    ...(story ? {} : { send: true, caption: text }),
-    ...(share ? { share: true, lang: getLang() } : {}),
-  });
-  if (!res?.url) return 'failed';
-  if (story && shareStory(res.url, text.slice(0, 200))) return 'story';
-  if (res.prepared) return (await shareMessage(res.prepared)) ? 'message' : 'cancelled';
-  return res.sent ? 'chat' : 'failed';
+  const message = canShareMessage();
+  const story = canShareStory() && (mode === 'story' || !message);
+  const key = cardKey(data);
+  let card = uploaded?.key === key ? uploaded : null;
+  let sent = false;
+  // Нужна карточка на сервере: её ещё нет, или нужно окно «Поделиться», а его для неё не готовили.
+  if (!card || (!story && message && !card.prepared)) {
+    const image = toBase64(drawCard(data, shot, link));
+    if (!image) return 'failed';
+    // Окно «Поделиться» сервер готовит сразу, даже для истории: вторая кнопка обойдётся без нового запроса.
+    // Не выйдет у него окно - сам пришлёт карточку в чат (send), если не в историю.
+    const res = await post<{ url?: string; sent?: boolean; prepared?: string }>('/api/card', {
+      initData,
+      image,
+      ...(story ? {} : { send: true, caption: text }),
+      ...(message ? { share: true, lang: getLang() } : {}),
+    });
+    if (!res?.url) return 'failed';
+    card = { key, url: res.url, prepared: res.prepared };
+    uploaded = card;
+    sent = Boolean(res.sent);
+  }
+  if (story && shareStory(card.url, text.slice(0, 200))) return 'story';
+  if (card.prepared) return (await shareMessage(card.prepared)) ? 'message' : 'cancelled';
+  return sent ? 'chat' : 'failed';
 }
