@@ -42,7 +42,7 @@ const css = `
 .ui-stock .ui-stock-low { color: #fee761; }
 /* Цель с полоской — своей строкой под складом; только она ловит касания (остальная строка — сквозная). */
 .ui-goal-wrap { flex-basis: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.ui-goal { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(100%, 340px); box-sizing: border-box;
+.ui-goal { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(100%, 340px); min-width: 0; box-sizing: border-box;
   background: rgba(24, 20, 37, .78); border: 1.5px solid rgba(254, 231, 97, .55); border-radius: 8px; padding: 2px 8px; margin: 0;
   font: 600 12.5px/1.35 ${UI_FONT}; color: #fff; text-shadow: 0 1px 0 #000; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ui-goal[hidden], .ui-goal-next[hidden] { display: none; }

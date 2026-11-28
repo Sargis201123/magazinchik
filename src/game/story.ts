@@ -131,8 +131,14 @@ export const CHAPTERS: Chapter[] = [
       line('eduard', 'story.ch5.took', 'happy', { when: 'took' }),
       line('eduard', 'story.ch5.kept', 'surprised', { when: 'kept' }),
     ],
-    // Открытие второе: бабушка уехала не на дачу.
-    outro: [line('grandma', 'story.ch5.outro1', 'sad'), line('valya', 'story.ch5.outro2', 'happy'), line('grandma', 'story.ch5.outro3', 'happy', { page: 'torn' })],
+    // Открытие второе: бабушка уехала не на дачу. 28.11: Валентина видит забор на пустыре - этой ночью там начнут
+    // строить «Гигант» (giant.ts), и цель дня сразу ведёт к нему.
+    outro: [
+      line('grandma', 'story.ch5.outro1', 'sad'),
+      line('valya', 'story.ch5.outro2', 'happy'),
+      line('valya', 'story.ch5.outroGiant', 'surprised'),
+      line('grandma', 'story.ch5.outro3', 'happy', { page: 'torn' }),
+    ],
     done: (s) => s.level >= 4,
     progress: () => ({}),
     reward: { rating: 0.5 },

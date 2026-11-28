@@ -10,6 +10,7 @@ import {
   restricted,
   sellableProducts,
   seasonalDemand,
+  lateRevenue,
   type DayStats,
   type ProductId,
   type StoreState,
@@ -100,8 +101,21 @@ export const QUEST_TEXT: Record<QuestKind, TextKey> = {
   moments: 'quest.moments',
 };
 
-/** Награда за задание дня растёт с магазином: в ларьке 10, в универмаге ~80 — около 5% прибыли дня (решение автора 31.10). */
+/**
+ * Прежняя награда за задание дня по помещению: в ларьке 10, в универмаге ~80. Теперь это пол: награда не
+ * меньше этой (на ранних помещениях она почти всегда и есть), а дальше растёт с выручкой (questRewardFor).
+ */
 export const questReward = (level: number): number => Math.round((10 + 10 * level ** 1.4) / 5) * 5;
+/**
+ * Награда за одно задание - такая доля обычной выручки дня. Решение автора 31.10: задания дня - около 5%
+ * прибыли дня; прибыль - около 38% выручки, а выполняют в среднем 2-2,5 задания из трёх (npm run sim:quests).
+ */
+export const QUEST_REVENUE_SHARE = 0.0075;
+/**
+ * Награда за задание дня: от обычной выручки (lateRevenue), но не меньше прежней по помещению. 28.11: после
+ * «Трафика v2» выручка «Универмага» 25-50 тыс. в день, а награда оставалась ~80 - поздние игроки бросали задания.
+ */
+export const questRewardFor = (state: StoreState): number => Math.max(questReward(state.level), Math.round((lateRevenue(state) * QUEST_REVENUE_SHARE) / 5) * 5);
 /** Все три задания за день — бонус к рейтингу. */
 export const ALL_QUESTS_RATING = 0.1;
 
@@ -115,7 +129,7 @@ export const QUESTS_FROM_DAY = 3;
 export function questsFor(state: StoreState, guests: number, moments = 0): Quest[] {
   if (state.day < QUESTS_FROM_DAY) return [];
   const random = rng(state.day * 31337 + 11);
-  const reward = questReward(state.level);
+  const reward = questRewardFor(state);
   // Пиво и сигареты в задания дня не попадают (economy.ts restricted).
   const sellable = sellableProducts(state).filter((id) => !restricted(id));
   const pool: Quest[] = [

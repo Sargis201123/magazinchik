@@ -1,7 +1,7 @@
 // Испытания недели: три цели на игровой месяц (7 дней) — копятся по дням, за каждую награда.
 // В отличие от заданий дня, их можно растянуть: плохой день не ломает всю неделю.
 
-import { monthOf, MONTH_DAYS, restricted, sellableProducts, type DayStats, type ProductId, type StoreState } from './economy';
+import { monthOf, MONTH_DAYS, restricted, sellableProducts, lateRevenue, type DayStats, type ProductId, type StoreState } from './economy';
 import { rng } from './random';
 import { hallQueueLost } from './losses';
 import { hasUpgrade } from './upgrades';
@@ -30,14 +30,18 @@ export const WEEKLY_TEXT: Record<ChallengeKind, TextKey> = {
   delivery: 'weekly.delivery',
 };
 
-/** Награда за испытание растёт с магазином: в ларьке ~100, в универмаге ~800. */
+/** Прежняя награда за испытание по помещению: в ларьке ~100, в универмаге ~800. Теперь это пол (weeklyRewardFor). */
 export const weeklyReward = (level: number): number => Math.round((120 + 100 * level ** 1.4) / 50) * 50;
+/** Награда за испытание - около четверти обычной выручки дня (28.11, под «Трафик v2»). */
+export const WEEKLY_REVENUE_SHARE = 0.25;
+/** Награда за испытание недели: четверть обычной выручки дня (lateRevenue), но не меньше прежней по помещению. */
+export const weeklyRewardFor = (state: StoreState): number => Math.max(weeklyReward(state.level), Math.round((lateRevenue(state) * WEEKLY_REVENUE_SHARE) / 50) * 50);
 
 /** Три испытания на месяц: цели — от потока гостей, за пять удачных дней из семи. */
 export function weeklyFor(state: StoreState, guests: number): NonNullable<StoreState['weekly']> {
   const month = monthOf(state.day);
   const random = rng(month * 48271 + 17);
-  const reward = weeklyReward(state.level);
+  const reward = weeklyRewardFor(state);
   const days = 5;
   // Пиво и сигареты в испытания не попадают (economy.ts restricted): их не рекламируем.
   const sellable = sellableProducts(state).filter((id) => !restricted(id));

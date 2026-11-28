@@ -299,6 +299,24 @@ export const HYPER_LEVEL = STORE_LEVELS.length - 1;
 /** Сколько последних дней помнить для графика выручки. */
 export const HISTORY_DAYS = 14;
 
+/**
+ * Обычная выручка дня этого магазина: средняя за последние days дней (0 - истории ещё нет). От неё растут
+ * награды поздней игры (задания дня, испытания недели, победа над «Гигантом»): после «Трафика v2» выручка
+ * «Универмага» в разы больше прежней, а награды по номеру помещения остались бы копеечными.
+ */
+export function usualRevenue(state: StoreState, days = 7): number {
+  const week = (state.history ?? []).slice(-days);
+  return week.length ? week.reduce((a, b) => a + b, 0) / week.length : 0;
+}
+
+/**
+ * С какого помещения задания дня и испытания недели платят от выручки: с «Универмага». До него награды прежние,
+ * по номеру помещения: от выручки уже на «Супермаркете» «Универмаг» брали на 4-7 дней раньше (симулятор, 28.11).
+ */
+export const LATE_REWARD_LEVEL = HYPER_LEVEL - 1;
+/** Обычная выручка дня для наград поздней игры: с «Универмага» - usualRevenue, раньше - 0 (остаётся пол по помещению). */
+export const lateRevenue = (state: StoreState): number => (state.level >= LATE_REWARD_LEVEL ? usualRevenue(state) : 0);
+
 export const MONTH_DAYS = 7;
 /** Не хватило денег на счета — недостача уходит в долг, сверху пени. */
 export const LATE_PENALTY = 0.1;
