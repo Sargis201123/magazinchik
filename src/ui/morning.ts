@@ -251,7 +251,7 @@ import {
   wearDogOutfit,
 } from '../game/watch';
 import { claimFriends, inviteFriends, socialInfo, WELCOME_GIFT } from '../platform/social';
-import { INVITE_FROM, inviteReward } from '../game/invite';
+import { INVITE_FROM, INVITE_MAX, INVITE_MIN, inviteReward } from '../game/invite';
 import { flushSoon, track } from '../platform/analytics';
 import { MORNING_TABS, openAllTabs, openTabs, seeTab, tabNew, tabOpen, unlockTab } from '../game/onboarding';
 import { newTag, tabHint } from './onboarding';
@@ -3587,7 +3587,8 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
     const info = socialInfo();
     // Награда за друга - выручка вчерашнего дня в пределах (game/invite.ts), не всегда 500.
     const reward = inviteReward(getState());
-    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: reward, g: WELCOME_GIFT }))];
+    // Пределы - в тексте: на потолке «выручка вчерашнего дня» больше награды, иначе сумма выглядит ошибкой.
+    const out: HTMLElement[] = [el('div', 'ui-muted', t('social.note', { n: reward, g: WELCOME_GIFT, min: INVITE_MIN, max: INVITE_MAX }))];
     if (info?.friends) out.push(el('div', 'ui-muted', t('social.count', { n: info.friends })));
     out.push(button(`📨 ${t('friends.invite')}`, () => {
       track('invite_tap', getState().day, INVITE_FROM.profile);
