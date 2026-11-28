@@ -141,7 +141,7 @@ import { WEATHER_EFFECTS, weatherDemand, weatherFor } from '../game/weather';
 import { BIG_DAYS, bigDayFor, bigDayKnown, bigDayProgress } from '../game/bigday';
 import {
   GIANT_BATTLE_DAYS,
-  GIANT_BUILD_DAYS,
+  GIANT_BRANCH_CODE,
   GIANT_FAME,
   GIANT_RATING,
   GIANT_REMATCH_DAYS,
@@ -150,6 +150,7 @@ import {
   giantOf,
   giantPull,
   giantReward,
+  giantStage,
   seeGiantNews,
   type GiantPhase,
 } from '../game/giant';
@@ -3003,11 +3004,14 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
   /** Новости про «Гигант»: стройка, открытие, победа или поражение — ведущая и картинка «в эфире». */
   const giantNewsBox = (state: StoreState, phase: GiantPhase) => {
     const giant = giantOf(state)!;
+    const stage = giantStage(state);
     const params = {
-      n: phase === 'build' ? GIANT_BUILD_DAYS : phase === 'lost' ? GIANT_REMATCH_DAYS : GIANT_BATTLE_DAYS,
+      // 28.11: стройка - с финала сюжета, а открытие не раньше 70-го дня: до него бывает и больше десяти дней.
+      n: stage.phase === 'build' || stage.phase === 'lost' ? stage.left : phase === 'lost' ? GIANT_REMATCH_DAYS : GIANT_BATTLE_DAYS,
       target: giant.target,
       revenue: giant.revenue,
-      reward: giantReward(state),
+      // Ровно столько, сколько заплатили в ночь победы (награда считается от выручки - к утру могла бы сдвинуться).
+      reward: giant.reward ?? giantReward(state),
       r: GIANT_RATING,
       fame: Math.round((GIANT_FAME - 1) * 100),
     };
@@ -3268,22 +3272,20 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
   /** «Гигант» за дорогой: сколько до открытия, как идёт битва, что помогает удержать покупателей. */
   const giantBox = (state: StoreState): HTMLElement[] => {
     const giant = giantOf(state);
-    if (!giant || giant.phase === 'won') return [];
+    const stage = giantStage(state);
+    if (!giant || stage.phase === 'won' || stage.phase === 'story') return [];
     const box = el('div', 'ui-box');
-    if (giant.phase === 'build') {
-      const left = GIANT_BUILD_DAYS - (state.day - giant.since);
-      box.append(el('b', '', t('giant.box.build', { n: left })), el('div', 'ui-muted', t('giant.box.prepare')));
+    if (stage.phase === 'build') {
+      box.append(el('b', '', t('giant.box.build', { n: stage.left })), el('div', 'ui-muted', t('giant.box.prepare')));
       return [box];
     }
-    if (giant.phase === 'lost') {
-      const left = GIANT_REMATCH_DAYS - (state.day - giant.since);
-      box.append(el('b', '', t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: left })), el('div', 'ui-muted', t('giant.box.prepare')));
+    if (stage.phase === 'lost') {
+      box.append(el('b', '', t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: stage.left })), el('div', 'ui-muted', t('giant.box.prepare')));
       return [box];
     }
-    const dayN = state.day - giant.since + 1;
     box.append(
-      el('b', '', t('giant.box.battle', { n: dayN, of: GIANT_BATTLE_DAYS })),
-      el('div', '', t('giant.box.revenue', { n: giant.revenue, target: giant.target })),
+      el('b', '', t('giant.box.battle', { n: stage.day, of: GIANT_BATTLE_DAYS })),
+      el('div', '', t('giant.box.revenue', { n: stage.revenue, target: stage.target })),
       el('div', '', t('giant.box.rating', { r: state.rating.toFixed(1), need: GIANT_RATING })),
       el('div', 'ui-muted', t('giant.box.pull', { p: Math.round(giantPull(state) * 100) })),
     );
@@ -4500,6 +4502,7 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
             const bought = buyBranch(getState());
             if (!bought) return;
             track('branch', bought.day, BRANCH_PRICE);
+            track('giant_phase', bought.day, GIANT_BRANCH_CODE);
             toast('assets/ico_shop.png', t('branch.bought'), t('branch.boughtText', { name }));
             update(bought, 'success');
           },
@@ -4583,11 +4586,24 @@ export function showMorning({ getState, setState, lateState, onOpen, onVisit, on
       img.style.cssText = `display: block; width: 100%; max-width: 300px; margin: 6px auto; image-rendering: pixelated;${locked ? ' filter: grayscale(0.8) opacity(0.75);' : ''}`;
       return img;
     };
-    if (!next && hyper && state.giant) {
-      // Закрыт до филиала; до «Гиганта» о здании за дорогой молчим, как и в «Филиале».
-      // «Гигант» ещё не побеждён — сначала он (как и у «Филиала»), потом филиал, потом переезд.
-      const lock = state.giant.phase !== 'won' ? 'giant' : hyperLock(state);
-      grow.append(el('b', '', `🏬 ${t('hyper.title')}`), hyperArt(true), el('div', '', `🔒 ${t(lock === 'giant' ? 'hyper.lock.giant' : 'hyper.lock.branch')}`));
+    if (!next && hyper && !inZar(state)) {
+      // Закрыт до филиала. 28.11 (решение автора): «Гиганта» раскрываем раньше - вместо «самый большой магазин…
+      // пока что» серая карточка с замком и этапом: стройка через N дн., битва, реванш; после победы - филиал.
+      const stage = giantStage(state);
+      grow.append(el('b', '', `🏬 ${t('hyper.title')}`), hyperArt(true));
+      if (stage.phase === 'won') {
+        grow.append(el('div', '', `🔒 ${t(hyperLock(state) === 'branch' ? 'hyper.lock.branch' : 'hyper.lock.giant')}`));
+      } else {
+        const now =
+          stage.phase === 'story'
+            ? t('hyper.stage.story')
+            : stage.phase === 'build'
+              ? t('giant.box.build', { n: stage.left })
+              : stage.phase === 'lost'
+                ? t('giant.box.lost', { p: Math.round(giantPull(state) * 100), n: stage.left })
+                : `${t('giant.box.battle', { n: stage.day, of: GIANT_BATTLE_DAYS })} · ${t('giant.box.revenue', { n: stage.revenue, target: stage.target })}`;
+        grow.append(el('div', '', `🔒 ${t('hyper.lock.first')}`), el('div', '', now), el('div', 'ui-muted', t('hyper.lock.giant')));
+      }
     } else if (!next) {
       grow.append(el('div', 'ui-muted', t(inZar(state) ? 'zar.max' : 'store.max')));
     } else {

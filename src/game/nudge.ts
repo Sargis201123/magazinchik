@@ -17,12 +17,16 @@ import { restockPlan } from './restock';
 import { priceFor } from './suppliers';
 import { guestsToday } from './day';
 import { tutStep } from './tutorial';
+import { GIANT_REMATCH_DAYS, giantStage } from './giant';
+import { BRANCH_PRICE, branchOpen } from './branch';
+import { inZar, ZAR_PRICE, zarOpen } from './zarechye';
+import { HOOD, hoodName, nextHood } from './hood';
 
 type Params = Record<string, number | string>;
 
 /** Главная цель: строка, полоска 0…1 и что делать дальше (одной строкой, по нажатию на полоску). */
 export interface Goal {
-  id: 'debt' | 'orders' | 'level' | 'rating' | 'inspections' | 'weekly' | 'dream';
+  id: 'debt' | 'orders' | 'level' | 'rating' | 'inspections' | 'weekly' | 'dream' | 'giant' | 'branch' | 'zar' | 'hood';
   icon: string;
   key: TextKey;
   params: Params;
@@ -48,6 +52,57 @@ function levelGoal(s: StoreState): Goal | null {
   };
 }
 
+/** Копить на покупку в «Развитии» (филиал, Заречье, улучшение района): «{name}»: деньги / цена. */
+function buyGoal(s: StoreState, id: 'branch' | 'zar' | 'hood', icon: string, name: TextKey, cost: number, next: TextKey): Goal {
+  return {
+    id,
+    icon,
+    key: 'goal.level',
+    params: { name, n: Math.min(s.money, cost), cost },
+    progress: s.debt > 0 ? 0 : clamp01(s.money / cost),
+    next: s.debt > 0 ? 'goal.next.debtBuy' : next,
+  };
+}
+
+/** «Гигант» за дорогой: сколько до открытия, как идёт битва (выручка и рейтинг), когда реванш. null - побеждён. */
+function giantGoal(s: StoreState): Goal | null {
+  const stage = giantStage(s);
+  switch (stage.phase) {
+    case 'build':
+      return { id: 'giant', icon: '🏗️', key: 'goal.giantBuild', params: { n: stage.left }, progress: clamp01(1 - stage.left / stage.total), next: 'giant.box.prepare' };
+    case 'battle':
+      return {
+        id: 'giant',
+        icon: '⚔️',
+        key: 'goal.giantBattle',
+        params: { n: Math.min(stage.revenue, stage.target), target: stage.target, r: s.rating.toFixed(1) },
+        progress: clamp01(stage.revenue / Math.max(1, stage.target)),
+        next: 'goal.next.giantBattle',
+      };
+    case 'lost':
+      return { id: 'giant', icon: '🏬', key: 'goal.giantRematch', params: { n: stage.left }, progress: clamp01(1 - stage.left / GIANT_REMATCH_DAYS), next: 'giant.box.prepare' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Свободная игра (28.11): по очереди «Гигант» (стройка → битва → реванш), филиал в его здании, гипермаркет,
+ * Заречье, самое дешёвое улучшение района. Раньше без филиала здесь сразу шли испытания недели - и игроку
+ * между финалом и битвой было некуда идти. В Заречье - его помещения (у Центра своя очередь).
+ */
+function lateGoal(s: StoreState): Goal | null {
+  if (inZar(s)) return levelGoal(s);
+  const giant = giantGoal(s);
+  if (giant) return giant;
+  if (branchOpen(s)) return buyGoal(s, 'branch', '🏬', 'branch.title', BRANCH_PRICE, 'goal.next.branch');
+  const level = levelGoal(s);
+  if (level) return level;
+  if (zarOpen(s)) return buyGoal(s, 'zar', '🌉', 'zar.title', ZAR_PRICE, 'goal.next.zar');
+  const hood = nextHood(s);
+  return hood ? buyGoal(s, 'hood', HOOD[hood].icon, hoodName(hood), HOOD[hood].price, 'goal.next.hood') : null;
+}
+
 /** Испытания недели: сколько из трёх уже готово (и доля пути к ближайшему). */
 function weeklyGoal(s: StoreState): Goal | null {
   const list = s.weekly?.challenges ?? [];
@@ -58,8 +113,8 @@ function weeklyGoal(s: StoreState): Goal | null {
 }
 
 /**
- * Одна цель на экране: глава сюжета (её условие), после сюжета — следующее помещение, а когда расти
- * некуда — испытания недели. null — показывать нечего.
+ * Одна цель на экране: глава сюжета (её условие), после сюжета - «Гигант», филиал, гипермаркет, Заречье и район
+ * (lateGoal), а когда всё это пройдено - испытания недели. null - показывать нечего.
  */
 export function mainGoal(s: StoreState): Goal | null {
   // Первые дни новичка — мечта (новая полка, потом расширение), а не долг (firstday.ts).
@@ -95,6 +150,9 @@ export function mainGoal(s: StoreState): Goal | null {
       const n = Math.min(2, s.story.inspectionsPassed);
       return { id: 'inspections', icon: '📋', key: 'goal.inspections', params: { n }, progress: n / 2, next: 'goal.next.inspections' };
     }
+    case -1:
+      // Сюжет пройден - свободная игра.
+      return lateGoal(s) ?? weeklyGoal(s);
     default:
       return levelGoal(s) ?? weeklyGoal(s);
   }
@@ -174,7 +232,9 @@ export function tomorrowTeaser(s: StoreState): Teaser {
   const arc = arcTeaser(s);
   if (arc) return { key: 'teaser.arc', params: { icon: arc.icon, name: `arc.${arc.id}.name` } };
   const goal = mainGoal(s);
-  if (goal && goal.id !== 'weekly' && goal.progress >= TEASER_NEAR && goal.progress < 1) return { key: 'teaser.goal', params: { goal: goal.key, ...goal.params } };
+  // Отсчёт до «Гиганта» и до реванша - не цель, которую можно «дожать» (полоска растёт сама).
+  const countdown = goal?.key === 'goal.giantBuild' || goal?.key === 'goal.giantRematch';
+  if (goal && goal.id !== 'weekly' && !countdown && goal.progress >= TEASER_NEAR && goal.progress < 1) return { key: 'teaser.goal', params: { goal: goal.key, ...goal.params } };
   if (goal?.id === 'level' && goal.progress >= 1) return { key: 'teaser.levelReady', params: { name: goal.params.name } };
   const weekly = (s.weekly?.challenges ?? []).find((c) => !c.done && c.progress / Math.max(1, c.target) >= 0.8);
   if (weekly) return { key: 'teaser.weekly', params: {} };

@@ -8,6 +8,8 @@ import {
   pickWanted,
   QUESTS_FROM_DAY,
   questDone,
+  questReward,
+  questRewardFor,
   questsFor,
   rankName,
   rankOf,
@@ -19,6 +21,7 @@ import {
   type Quest,
 } from '../src/game/endless';
 import { rng } from '../src/game/random';
+import { weeklyFor, weeklyReward, weeklyRewardFor } from '../src/game/weekly';
 
 const shop = (patch: Partial<StoreState> = {}): StoreState => ({
   ...newGame(),
@@ -125,6 +128,27 @@ describe('альбом редких гостей', () => {
     let missing = 0;
     for (let i = 0; i < 1000; i++) if (pickRareGuest(state, random).id === RARE_GUESTS[0].id) missing++;
     expect(missing).toBeGreaterThan(600);
+  });
+});
+
+describe('награды поздней игры (28.11, под «Трафик v2»)', () => {
+  const week = (n: number) => Array(7).fill(n) as number[];
+  it('до «Универмага» - прежние, по помещению, сколько бы ни выручали', () => {
+    for (let level = 0; level < 4; level++) {
+      expect(questRewardFor(shop({ level, history: week(50000) }))).toBe(questReward(level));
+      expect(weeklyRewardFor(shop({ level, history: week(50000) }))).toBe(weeklyReward(level));
+    }
+  });
+  it('с «Универмага» - от обычной выручки: задание ~0,75%, испытание - четверть дня; прежние - пол', () => {
+    expect(questRewardFor(shop({ level: 4, history: week(30000) }))).toBe(225);
+    expect(weeklyRewardFor(shop({ level: 4, history: week(30000) }))).toBe(7500);
+    // Выручка маленькая (или истории нет) - прежние ~80 и ~800.
+    expect(questRewardFor(shop({ level: 4, history: week(2000) }))).toBe(questReward(4));
+    expect(weeklyRewardFor(shop({ level: 4, history: [] }))).toBe(weeklyReward(4));
+    // Так и выдаются: в задания дня и испытания недели.
+    const late = shop({ day: 40, level: 4, history: week(30000) });
+    for (const q of questsFor(late, 300)) expect(q.reward).toBeGreaterThanOrEqual(225);
+    for (const c of weeklyFor(late, 300).challenges) expect(c.reward).toBe(7500);
   });
 });
 
